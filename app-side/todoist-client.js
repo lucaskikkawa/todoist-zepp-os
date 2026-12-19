@@ -22,6 +22,7 @@ export function normalizeTask(task, projects = {}) {
     projectId: task.project_id == null ? '' : String(task.project_id),
     projectName: projects[task.project_id] || '',
     parentId: task.parent_id == null ? null : String(task.parent_id),
+    labels: Array.isArray(task.labels) ? task.labels.filter((label) => typeof label === 'string' && label) : [],
     priority: task.priority || 1,
     due: task.due || null,
     revision: task.updated_at || null,

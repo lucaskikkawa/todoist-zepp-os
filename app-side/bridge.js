@@ -6,6 +6,10 @@ export function createBridge({ coordinator, store, settings, now = () => Date.no
   let snapshot = null;
   let counter = 0;
   let busy = false;
+  // Optional, additive manifest field: absent or invalid values leave watch defaults untouched.
+  const preferences = () => {
+    try { return { checkboxInList: settings.getItem('pulso.prefs.checkbox') === 'true', resumeLastView: settings.getItem('pulso.prefs.resume') === 'true' }; } catch { return undefined; }
+  };
   const saveStatus = (value) => settings.setItem('pulso.status', value);
   function publish(accountId) {
     const records = store.list().filter((record) => record.accountId === accountId && ['conflict', 'blocked_recurring'].includes(record.result.state));
@@ -41,7 +45,7 @@ export function createBridge({ coordinator, store, settings, now = () => Date.no
           if (block.length) blocks.push(block);
           snapshot = { id: `g${now().toString(36)}-${++counter}`, accountId: data.accountId, syncedAt: data.syncedAt, count: data.tasks.length, blockCount: blocks.length, blocks };
           const { blocks: ignored, ...manifest } = snapshot;
-          return manifest;
+          return { ...manifest, preferences: preferences() };
         }
         if (method === 'pulso.block') {
           if (!snapshot || snapshot.id !== params.id || snapshot.accountId !== params.accountId || !Number.isInteger(params.index) || !snapshot.blocks[params.index]) throw new Error('SNAPSHOT_EXPIRED');

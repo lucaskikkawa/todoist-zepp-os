@@ -1,6 +1,6 @@
 import { checkedWrite, clone, decode, fail } from '../storage/integrity.js';
 import { Journal } from '../storage/journal.js';
-import { normalizeTask, taskGroup } from './tasks.js';
+import { matchesFilter, normalizeTask, SCHEMA_VERSION, taskGroup } from './tasks.js';
 import { dateInLocalTimezone, isRecurring, isSimpleDaily, nextDailyDate } from '../recurrence/daily.js';
 
 function defaultUuid() {
@@ -11,9 +11,20 @@ function defaultUuid() {
 }
 function safeId(value) { return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(value); }
 function validManifest(value) {
-  return value && value.version === 1 && safeId(value.id) && typeof value.accountId === 'string' &&
+  return value && (value.version === 1 || value.version === 2) && safeId(value.id) && typeof value.accountId === 'string' &&
     Number.isSafeInteger(value.sequence) && Number.isSafeInteger(value.count) && value.count >= 0 &&
     Array.isArray(value.blocks) && value.blocks.every((block) => Number.isSafeInteger(block.count) && typeof block.name === 'string');
+}
+
+const VIEW_MODES = ['home', 'group', 'projects', 'labels', 'project', 'label'];
+function sanitizeView(view) {
+  if (!view || typeof view !== 'object' || !VIEW_MODES.includes(view.mode)) return null;
+  const text = (value) => (typeof value === 'string' ? value.slice(0, 120) : null);
+  return {
+    mode: view.mode, group: ['overdue', 'today', 'upcoming', 'no_date'].includes(view.group) ? view.group : null,
+    projectId: text(view.projectId), label: text(view.label), filterName: text(view.filterName),
+    offset: Number.isSafeInteger(view.offset) && view.offset >= 0 ? view.offset : 0
+  };
 }
 
 export function createDeviceStore(fs, options = {}) {
@@ -55,7 +66,7 @@ export class DeviceStore {
   }
   readBlock(block) {
     const payload = decode(this.fs.read(block.name));
-    if (!payload || payload.version !== 1 || !Array.isArray(payload.tasks) || payload.tasks.length !== block.count) fail('CACHE_CORRUPT');
+    if (!payload || (payload.version !== 1 && payload.version !== 2) || !Array.isArray(payload.tasks) || payload.tasks.length !== block.count) fail('CACHE_CORRUPT');
     return payload.tasks;
   }
   validateGeneration(manifest) {
@@ -77,6 +88,8 @@ export class DeviceStore {
       generation: this.manifest ? this.manifest.id : null,
       count: this.manifest ? this.manifest.count : 0,
       lastSync: this.manifest ? this.manifest.syncedAt : null,
+      schemaVersion: this.manifest ? this.manifest.version : null,
+      legacySchema: Boolean(this.manifest && this.manifest.version < SCHEMA_VERSION),
       recoveryWarning: this.recoveryWarning,
       readOnly: this.readOnly,
       readOnlyReason: this.readOnlyReason
@@ -97,7 +110,7 @@ export class DeviceStore {
     // Persist the deterministic block range before the first block is written.
     // Interrupted transfers can then be reclaimed without listing the filesystem.
     checkedWrite(this.fs, 'tasks-staging.json', { id, blockCount });
-    this.staging = { version: 1, id, accountId, blockCount, count, syncedAt: syncedAt || this.now().toISOString(), blocks: [] };
+    this.staging = { version: SCHEMA_VERSION, id, accountId, blockCount, count, syncedAt: syncedAt || this.now().toISOString(), blocks: [] };
   }
   stageBlock(id, index, tasks) {
     this.assertWritable();
@@ -105,7 +118,7 @@ export class DeviceStore {
     if (!staging || staging.id !== id || !Number.isSafeInteger(index) || index < 0 || index >= staging.blockCount || !Array.isArray(tasks)) fail('INVALID_BLOCK');
     const normalized = tasks.map(normalizeTask);
     const block = { name: `tasks-${id}-${index}.json`, count: normalized.length };
-    checkedWrite(this.fs, block.name, { version: 1, tasks: normalized });
+    checkedWrite(this.fs, block.name, { version: SCHEMA_VERSION, tasks: normalized });
     staging.blocks[index] = block;
   }
   activateGeneration(id) {
@@ -142,7 +155,8 @@ export class DeviceStore {
   }
   forEachTask(callback) {
     if (!this.manifest) return;
-    this.manifest.blocks.forEach((block) => this.readBlock(block).forEach(callback));
+    // Schema 1 tasks (v0.1.0) gain their new fields here, without rewriting the committed files.
+    this.manifest.blocks.forEach((block) => this.readBlock(block).forEach((task) => callback(normalizeTask(task))));
   }
   rawTask(id) {
     let found = null;
@@ -168,15 +182,77 @@ export class DeviceStore {
     return { ...task, due: { ...task.due, date: latest.nextDue } };
   }
   getTask(id) { const task = this.rawTask(id); return task ? this.effectiveTask(task) : null; }
-  listTasks({ group, offset = 0, limit = 20, timezoneOffsetMinutes = this.now().getTimezoneOffset(), today = dateInLocalTimezone(this.now().toISOString(), timezoneOffsetMinutes) } = {}) {
+  listTasks({ group, projectId, label, offset = 0, limit = 20, timezoneOffsetMinutes = this.now().getTimezoneOffset(), today = dateInLocalTimezone(this.now().toISOString(), timezoneOffsetMinutes) } = {}) {
     const tasks = []; let count = 0;
     this.forEachTask((raw) => {
       const task = this.effectiveTask(raw);
-      if (!task || (group && taskGroup(task, today, timezoneOffsetMinutes) !== group)) return;
+      if (!task || (group && taskGroup(task, today, timezoneOffsetMinutes) !== group) || !matchesFilter(task, { projectId, label })) return;
       if (count >= offset && tasks.length < limit) tasks.push(task);
       count += 1;
     });
-    return { tasks, total: count, offset, hasMore: offset + tasks.length < count };
+    const counts = this.childCounts(tasks.map((task) => task.id));
+    return { tasks: tasks.map((task) => ({ ...task, childCount: counts[task.id] || 0 })), total: count, offset, hasMore: offset + tasks.length < count };
+  }
+  childCounts(parentIds) {
+    const wanted = new Set(parentIds); const counts = {};
+    if (!wanted.size) return counts;
+    this.forEachTask((raw) => {
+      if (!raw.parentId || !wanted.has(raw.parentId) || !this.effectiveTask(raw)) return;
+      counts[raw.parentId] = (counts[raw.parentId] || 0) + 1;
+    });
+    return counts;
+  }
+  /** Active direct children, as the completion guard sees them. */
+  children(id) {
+    const found = [];
+    this.forEachTask((raw) => { if (raw.parentId === String(id)) { const child = this.effectiveTask(raw); if (child) found.push(child); } });
+    return found;
+  }
+  /** Projects and labels present in active tasks; ordered by name for stable pagination. */
+  facets() {
+    const projects = new Map(); const labels = new Map();
+    this.forEachTask((raw) => {
+      const task = this.effectiveTask(raw);
+      if (!task) return;
+      const project = projects.get(task.projectId) || { id: task.projectId, name: task.projectName, count: 0 };
+      if (!project.name && task.projectName) project.name = task.projectName;
+      project.count += 1; projects.set(task.projectId, project);
+      task.labels.forEach((name) => labels.set(name, { name, count: (labels.get(name) || { count: 0 }).count + 1 }));
+    });
+    const byName = (x, y) => (x.name || '').localeCompare(y.name || '') || String(x.id || '').localeCompare(String(y.id || ''));
+    return { projects: Array.from(projects.values()).sort(byName), labels: Array.from(labels.values()).sort(byName) };
+  }
+  readPrefs() {
+    const stored = decode(this.fs.read('prefs.json'));
+    const valid = stored && stored.version === 1;
+    return {
+      checkboxInList: Boolean(valid && stored.checkboxInList === true),
+      resumeLastView: Boolean(valid && stored.resumeLastView === true),
+      lastView: valid && stored.resumeLastView === true ? sanitizeView(stored.lastView) : null
+    };
+  }
+  preferences() { const { checkboxInList, resumeLastView } = this.readPrefs(); return { checkboxInList, resumeLastView }; }
+  writePrefs(prefs) { checkedWrite(this.fs, 'prefs.json', { version: 1, ...prefs }); }
+  /** Safe defaults: anything not strictly boolean keeps the previous value. */
+  setPreferences(input) {
+    this.assertWritable();
+    if (!input || typeof input !== 'object') return this.preferences();
+    const current = this.readPrefs();
+    const next = {
+      checkboxInList: typeof input.checkboxInList === 'boolean' ? input.checkboxInList : current.checkboxInList,
+      resumeLastView: typeof input.resumeLastView === 'boolean' ? input.resumeLastView : current.resumeLastView
+    };
+    next.lastView = next.resumeLastView ? current.lastView : null;
+    this.writePrefs(next);
+    return this.preferences();
+  }
+  lastView() { return this.readPrefs().lastView; }
+  saveLastView(view) {
+    if (this.readOnly) return false;
+    const current = this.readPrefs();
+    if (!current.resumeLastView) return false;
+    this.writePrefs({ ...current, lastView: sanitizeView(view) });
+    return true;
   }
   completeTask(id, context = {}) {
     this.assertWritable();

@@ -42,6 +42,8 @@ export function synchronizeDevice(store, request, onProgress = () => {}) {
     }
     return chain.then(() => {
       const result = store.activateGeneration(manifest.id);
+      // Preferences are optional; a failure here must never undo a verified generation.
+      try { store.setPreferences(manifest.preferences); } catch { /* Defaults stay in effect. */ }
       // A lost phone ACK must never roll back a verified local generation.
       return call('pulso.installed', { accountId, id: manifest.id }).catch(() => null).then(() => result);
     });
