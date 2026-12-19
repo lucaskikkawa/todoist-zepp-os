@@ -102,7 +102,7 @@ test('QA Zepp host mock: actual App cold start loads local journal before any ne
 globalThis.Page = (options) => { state.pages.push(options); };
 globalThis.AppSideService = (options) => { state.side = options; };
 globalThis.AppSettingsPage = (options) => { state.settingsPage = options; };
-for (const name of ['View', 'Text', 'TextInput', 'Button']) globalThis[name] = (props, children) => ({ component: name, props, children });
+for (const name of ['View', 'Text', 'TextInput', 'Button', 'Toggle']) globalThis[name] = (props, children) => ({ component: name, props, children });
 await import('../../page/tasks/index.js');
 await import('../../page/detail/index.js');
 await import('../../page/pending/index.js');
@@ -222,7 +222,133 @@ test('QA Zepp host mock: corrupt queue opens raw cached tasks read only without 
   for (const [name, raw] of preserved) if (!name.startsWith('queue-')) assert.equal(state.files.get(name), raw);
 });
 
+const shown = (needle) => state.widgets.some((item) => String(item.props.text).includes(needle));
+
+test('QA Zepp host mock: Settings expose both opt-in preferences, off by default, without touching the token', () => {
+  state.settings.clear();
+  const storage = { getItem: (key) => state.settings.get(key) ?? null, setItem: (key,value) => state.settings.set(key,value), removeItem: (key) => state.settings.delete(key) };
+  const toggles = () => state.settingsPage.build({ settingsStorage: storage }).children.filter((node) => node.component === 'Toggle');
+  assert.deepEqual(toggles().map((node) => node.props.value), [false, false]);
+  toggles()[0].props.onChange(true); toggles()[1].props.onChange(true);
+  assert.equal(state.settings.get('pulso.prefs.checkbox'), 'true');
+  assert.equal(state.settings.get('pulso.prefs.resume'), 'true');
+  assert.deepEqual(toggles().map((node) => node.props.value), [true, true]);
+  assert.equal(state.settings.has('pulso.token'), false);
+});
+
+test('QA Zepp host mock: v0.2 pages — filters, priority, parent guard, list checkbox with confirmation, resume', async () => {
+  state.files.clear(); state.routes.length = 0; state.app.onCreate();
+  state.settings.set('pulso.token', 'SIMULATED_PHONE_ONLY');
+  const remote = [
+    { id: 'a', content: 'Pai', project_id: 'p', parent_id: null, labels: ['casa'], priority: 4, updated_at: 'r', due: null },
+    { id: 'b', content: 'Filha', project_id: 'p', parent_id: 'a', labels: ['casa'], priority: 1, updated_at: 'r', due: null },
+    { id: 'c', content: 'Outra', project_id: 'q', parent_id: null, labels: [], priority: 2, updated_at: 'r', due: null }];
+  state.side.fetch = async (options) => {
+    const path = new URL(options.url).pathname;
+    const body = path.endsWith('/user') ? { sub: 'a' } : path.endsWith('/projects') ? { results: [{ id: 'p', name: 'Casa' }, { id: 'q', name: 'Rua' }], next_cursor: null }
+      : { results: remote, next_cursor: null };
+    return { status: 200, headers: {}, body: JSON.stringify(body) };
+  };
+  state.side.onInit();
+  const request = (message) => new Promise((resolve, reject) => state.side.onRequest(message, (error, result) => error ? reject(error) : resolve(result)));
+  const { synchronizeDevice } = await import('../../shared/adapters/device-sync.js');
+  const store = state.app.globalData.store;
+  await synchronizeDevice(store, request);
+  assert.deepEqual(store.preferences(), { checkboxInList: true, resumeLastView: true });
+  const [tasks, detail] = state.pages;
+  tasks.onInit(); tasks.build();
+  assert.ok(findButton('Atrasadas') && findButton('Hoje') && findButton('Próximas') && findButton('Sem data'));
+  assert.ok(shown('Cache offline: 3 tarefas.') && shown('Sem pendências'));
+  findButton('Por etiqueta').props.click_func();
+  assert.ok(findButton('@casa (2)'));
+  findButton('@casa (2)').props.click_func();
+  assert.ok(findButton('P1') && findButton('P4') && findButton('[1] Pai') && findButton('> Filha'));
+  assert.notEqual(findButton('P1').props.normal_color, findButton('P4').props.normal_color);
+  // Parent with a pending child cannot be completed, even from the checkbox.
+  findButton('[!]').props.click_func();
+  assert.ok(shown('Conclua as 1 subtarefas primeiro.'));
+  assert.equal(store.pendingOperations().length, 0);
+  // The child asks for confirmation; cancelling stores nothing.
+  findButton('[ ]').props.click_func();
+  assert.ok(findButton('Confirmar conclusão'));
+  assert.equal(store.pendingOperations().length, 0);
+  findButton('Cancelar').props.click_func();
+  assert.equal(store.pendingOperations().length, 0);
+  findButton('[ ]').props.click_func();
+  findButton('Confirmar conclusão').props.click_func();
+  assert.equal(store.pendingOperations().length, 1);
+  assert.equal(store.history()[0].taskId, 'b');
+  assert.ok(shown('Conclusão salva no relógio'));
+  assert.ok(shown('Pendências: 1 a enviar.'));
+  // Last view is resumed from device-local storage.
+  tasks.onInit(); tasks.build();
+  assert.ok(shown('@casa') && findButton('Pai'));
+  assert.equal(findButton('Por etiqueta'), undefined);
+  // Detail: priority text, labels, project and the parent guard follow the completed child.
+  detail.onInit({ id: 'c' }); detail.build();
+  assert.ok(shown('Prioridade P3 • Média') && shown('Projeto: Rua') && shown('Sem etiquetas'));
+  assert.ok(findButton('Concluir'));
+  // Empty filters are explained and offer a way out.
+  tasks.go({ mode: 'label', label: 'inexistente' });
+  assert.ok(shown('Nenhuma tarefa ativa com a etiqueta @inexistente') && findButton('Limpar filtro'));
+  findButton('Limpar filtro').props.click_func();
+  assert.ok(findButton('Por projeto'));
+  // Without the preference there is no checkbox.
+  store.setPreferences({ checkboxInList: false, resumeLastView: false });
+  state.widgets.length = 0; // the host mock keeps widgets of every page; look at the list page only
+  tasks.go({ mode: 'project', projectId: 'q', filterName: 'Rua' });
+  assert.equal(findButton('[ ]'), undefined);
+  assert.ok(findButton('Outra'));
+  tasks.onInit(); tasks.build();
+  assert.ok(findButton('Por projeto'));
+});
+
+test('QA Zepp host mock: detail of a parent shows children and blocks completion', async () => {
+  state.files.clear(); state.widgets.length = 0; state.app.onCreate();
+  const store = state.app.globalData.store;
+  store.beginGeneration({ id: 'h2', accountId: 'a', blockCount: 1, count: 2 });
+  store.stageBlock('h2', 0, [{ id: 'a', content: 'Pai', project_id: 'p', priority: 4, labels: ['casa', 'rapido'] }, { id: 'b', content: 'Filha', parent_id: 'a' }]);
+  store.activateGeneration('h2');
+  const detail = state.pages[1];
+  detail.onInit({ id: 'a' }); detail.build();
+  assert.ok(shown('Prioridade P1 • Urgente') && shown('Etiquetas: @casa @rapido') && shown('Tarefa pai com 1 subtarefa(s) pendente(s)'));
+  assert.equal(findButton('Concluir'), undefined);
+  assert.ok(findButton('P4 Filha'));
+  detail.onInit({ id: 'b' }); detail.build();
+  assert.ok(findButton('Subtarefa de: Pai'));
+});
+
+test('QA Zepp host mock: unreadable queue UI never says "Sem pendências"; unrecoverable cache is not shown as recovered', () => {
+  state.files.clear(); state.widgets.length = 0; state.app.onCreate();
+  const seed = state.app.globalData.store;
+  seed.beginGeneration({ id: 'q1', accountId: 'a', blockCount: 1, count: 1 });
+  seed.stageBlock('q1', 0, [{ id: 'a', content: 'Pai', project_id: 'p', priority: 1, labels: [] }]);
+  seed.activateGeneration('q1');
+  state.files.set('queue-a.json', 'CORRUPTED_A'); state.files.set('queue-b.json', 'CORRUPTED_B');
+  state.app.onCreate();
+  assert.equal(state.app.globalData.store.metadata().readOnly, true);
+  state.widgets.length = 0;
+  const tasks = state.pages[0]; tasks.onInit(); tasks.build();
+  assert.ok(!shown('Sem pendências') && shown('Pendências desconhecidas') && shown('desatualizado'));
+  // Home and pending screens show the unknown state, never a false zero.
+  assert.ok(findButton('Pendências (?)') && !findButton('Pendências (0)') && !shown('Pendências (0)'));
+  state.widgets.length = 0;
+  const pendingPage = state.pages[2]; pendingPage.onInit(); pendingPage.build();
+  assert.ok(shown('Fila ilegível') && shown('desconhecida') && shown('preservados sem alteração'));
+  assert.ok(!shown('0 registros preservados') && !shown('Nenhuma pendência') && !shown('(0)'));
+  // Both cache manifests damaged: explicit unrecoverable state, never "recuperado".
+  state.files.clear(); state.widgets.length = 0; state.app.onCreate();
+  const fresh = state.app.globalData.store;
+  fresh.beginGeneration({ id: 'c1', accountId: 'a', blockCount: 1, count: 1 });
+  fresh.stageBlock('c1', 0, [{ id: 'a', content: 'Pai', project_id: 'p', priority: 1, labels: [] }]);
+  fresh.activateGeneration('c1');
+  state.files.set('tasks-a.json', 'CORRUPTED'); state.files.set('tasks-b.json', 'CORRUPTED');
+  state.app.onCreate(); state.widgets.length = 0;
+  state.pages[0].onInit(); state.pages[0].build();
+  assert.ok(shown('sem cópia recuperável') && !shown('recuperado'));
+});
+
 test.after(() => {
   hooks.deregister();
-  for (const name of ['App', 'getApp', 'Page', 'AppSideService', 'AppSettingsPage', 'View', 'Text', 'TextInput', 'Button']) delete globalThis[name];
+  for (const name of ['App', 'getApp', 'Page', 'AppSideService', 'AppSettingsPage', 'View', 'Text', 'TextInput', 'Button', 'Toggle']) delete globalThis[name];
 });

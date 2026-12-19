@@ -2,44 +2,157 @@ import { BasePage } from '@zeppos/zml/base-page';
 import { push } from '@zos/router';
 import { synchronizeDevice } from '../../shared/adapters/device-sync.js';
 import { watchContext } from '../../shared/adapters/watch-clock.js';
-import { appData, button, colors, errorMessage, footer, header, short, storageReady, text } from '../ui.js';
+import { describeState } from '../../shared/domain/status.js';
+import { appData, button, colors, completeWithReadback, errorMessage, footer, header, priorityInfo, short, storageReady, text, toneColors } from '../ui.js';
 const groups = [['overdue', 'Atrasadas'], ['today', 'Hoje'], ['upcoming', 'Próximas'], ['no_date', 'Sem data']];
+// Four rows keep the group list and its page controls on one 450 px screen.
+const PAGE = 4;
+const blankView = { mode: 'home', group: null, projectId: null, label: null, filterName: null, offset: 0 };
+const listModes = ['group', 'project', 'label'];
 Page(BasePage({
-  onInit() { this.group = null; this.offset = 0; this.widgets = []; this.destroyed = false; },
-  build() { this.draw(); },
+  onInit() { this.view = { ...blankView }; this.confirmId = null; this.notice = null; this.widgets = []; this.destroyed = false; this.restored = false; },
+  build() { this.restore(); this.draw(); },
   onResume() { if (this.widgets && !this.destroyed) this.draw(); },
   onDestroy() { this.destroyed = true; },
+  // Resuming is opt-in (Settings) and only reads the device-local copy of the last view.
+  restore() {
+    if (this.restored) return; this.restored = true;
+    const store = appData().store; if (!store) return;
+    try { const saved = store.lastView(); if (saved) this.view = { ...blankView, ...saved }; } catch { /* Start at the home screen. */ }
+  },
+  go(change) {
+    this.view = { ...blankView, ...change }; this.notice = null; this.confirmId = null;
+    const store = appData().store;
+    try { if (store) store.saveLastView(this.view); } catch { /* The view is only a convenience. */ }
+    this.draw();
+  },
+  page(offset) {
+    this.view.offset = offset;
+    const store = appData().store;
+    try { if (store) store.saveLastView(this.view); } catch { /* The view is only a convenience. */ }
+    this.draw();
+  },
+  title() {
+    const { mode, group, filterName, label } = this.view;
+    if (mode === 'group') return groups.find(([id]) => id === group)[1];
+    if (mode === 'project') return short(filterName || 'Projeto', 16);
+    if (mode === 'label') return short(`@${label}`, 16);
+    return mode === 'projects' ? 'Projetos' : mode === 'labels' ? 'Etiquetas' : 'Pulso';
+  },
   draw() {
     if (this.destroyed) return;
     const store = storageReady(this); if (!store) return;
-    const data = appData(); const meta = store.metadata();
-    const totalPending = store.pendingOperations().length;
-    let y = header(this, 'Pulso', data.syncBusy ? data.syncMessage : `${meta.count} tarefas no cache • Offline`);
+    if (this.confirmId) { this.drawConfirm(store); return; }
+    const data = appData(); const meta = store.metadata(); const clock = watchContext();
+    const view = this.view;
+    if (view.mode === 'group' && !groups.some(([id]) => id === view.group)) this.view = { ...blankView };
+    const syncButton = (y, options = {}) => meta.readOnly ? y : button(this, data.syncBusy ? 'Sincronizando…' : 'Sincronizar', y, () => this.sync(), { color: colors.green, ...options });
+    const prefs = store.preferences();
+    const picker = view.mode === 'projects' || view.mode === 'labels';
+    let result = null;
+    if (listModes.includes(view.mode) || picker) {
+      const query = () => {
+        if (picker) {
+          const all = view.mode === 'projects' ? store.facets().projects : store.facets().labels;
+          const items = all.slice(this.view.offset, this.view.offset + PAGE);
+          return { tasks: items, total: all.length, hasMore: this.view.offset + items.length < all.length };
+        }
+        return store.listTasks({ group: view.group || undefined, projectId: view.mode === 'project' ? view.projectId : undefined,
+          label: view.mode === 'label' ? view.label : undefined, offset: this.view.offset, limit: PAGE, today: clock.localDate, timezoneOffsetMinutes: clock.timezoneOffsetMinutes });
+      };
+      result = query();
+      // The total can shrink while the detail page is open; never show an empty page past the end.
+      if (!result.tasks.length && result.total && this.view.offset) { this.view.offset = Math.floor((result.total - 1) / PAGE) * PAGE; result = query(); }
+    }
+    const offset = this.view.offset;
+    const pages = result ? Math.max(1, Math.ceil(result.total / PAGE)) : 1;
+    const unit = picker ? (view.mode === 'projects' ? 'projetos' : 'etiquetas') : 'tarefas';
+    const subtitle = data.syncBusy ? data.syncMessage
+      : result ? `${result.total} ${unit}${pages > 1 ? ` • ${Math.floor(offset / PAGE) + 1}/${pages}` : ''}`
+        : `${meta.count} tarefas no cache`;
+    const paged = Boolean(result) && pages > 1;
+    let y = header(this, this.title(), subtitle, paged ? { w: 208 } : {});
+    if (paged) {
+      // Page arrows live in the title row at fixed spots; an unavailable arrow is dimmed, never removed.
+      const previous = offset > 0; const next = result.hasMore;
+      const arrow = (active) => active ? {} : { color: colors.muted, normal_color: colors.bg, press_color: colors.bg };
+      button(this, '‹', 30, () => { if (previous) this.page(Math.max(0, offset - PAGE)); }, { x: 244, w: 56, h: 44, ...arrow(previous) });
+      button(this, '›', 30, () => { if (next) this.page(offset + PAGE); }, { x: 306, w: 56, h: 44, ...arrow(next) });
+    }
     if (this.notice) y = text(this, this.notice, y, { text_size: 20, color: colors.orange }) + 10;
-    if (meta.readOnly) y = text(this, 'Somente consulta: a fila não pôde ser lida. O cache pode incluir tarefas já concluídas. Nenhum arquivo foi apagado.', y, { text_size: 20, color: colors.orange });
-    if (meta.recoveryWarning) y = text(this, 'Cache recuperado. Confira a última sincronização.', y, { text_size: 20, color: colors.orange });
-    if (this.group) {
-      const group = groups.find(([id]) => id === this.group);
-      y = button(this, `‹ Grupos • ${group[1]}`, y, () => { this.group = null; this.draw(); });
-      const result = store.listTasks({ group: this.group, offset: this.offset, limit: 8, today: watchContext().localDate, timezoneOffsetMinutes: watchContext().timezoneOffsetMinutes });
-      y = text(this, `${result.total} tarefas`, y, { color: colors.muted, text_size: 20 });
-      result.tasks.forEach((task) => {
-        y = button(this, short(task.title, 25), y, () => push({ url: 'page/detail/index', params: { id: task.id } }), { h: 62 });
-      });
-      if (!result.total) y = text(this, 'Nenhuma tarefa neste grupo.', y);
-      if (this.offset) y = button(this, '‹ Anteriores', y, () => { this.offset = Math.max(0, this.offset - 8); this.draw(); });
-      if (result.hasMore) y = button(this, 'Próximas ›', y, () => { this.offset += 8; this.draw(); });
+    if (result) {
+      // Back and sync share one row above the list so both stay on the first 450 px screen.
+      const row = y;
+      y = button(this, view.mode === 'group' || view.mode === 'projects' || view.mode === 'labels' ? '‹ Início' : '‹ Voltar', row, () => this.go(view.mode === 'project' ? { mode: 'projects' } : view.mode === 'label' ? { mode: 'labels' } : {}), { w: 140 });
+      syncButton(row, { x: 176, w: 186, text_size: 21 });
+      if (picker) {
+        result.tasks.forEach((item) => {
+          const label = `${short(view.mode === 'projects' ? (item.name || 'Sem nome') : `@${item.name}`, 18)} (${item.count})`;
+          y = button(this, label, y, () => this.go(view.mode === 'projects'
+            ? { mode: 'project', projectId: item.id, filterName: item.name || 'Projeto' } : { mode: 'label', label: item.name }));
+        });
+        if (!result.total) y = text(this, view.mode === 'projects' ? 'Nenhum projeto nas tarefas ativas.' : 'Nenhuma tarefa ativa tem etiqueta.', y);
+      } else {
+        result.tasks.forEach((task) => { y = this.row(task, y, prefs.checkboxInList && !meta.readOnly); });
+        if (!result.total) {
+          const empty = view.mode === 'project' ? `Nenhuma tarefa ativa em "${short(view.filterName || 'este projeto', 24)}". Ela pode ter sido concluída ou movida na última sincronização.`
+            : view.mode === 'label' ? `Nenhuma tarefa ativa com a etiqueta @${short(view.label, 24)}. Ela pode ter sido removida na última sincronização.` : 'Nenhuma tarefa neste grupo.';
+          y = text(this, empty, y, { text_size: 22 });
+          if (view.mode !== 'group') y = button(this, 'Limpar filtro', y + 6, () => this.go({}));
+        }
+      }
     } else {
+      // Sync sits right below header and notices, visible without scrolling; first run adds the instructions above it.
       if (!meta.generation) y = text(this, 'Configure o Todoist no Zepp e sincronize uma vez. Depois, consulte tudo offline.', y, { text_size: 22 });
-      groups.forEach(([id, title]) => {
-        y = button(this, title, y, () => { this.group = id; this.offset = 0; this.draw(); });
-      });
-      y = button(this, `Pendências (${totalPending})`, y, () => push({ url: 'page/pending/index' }));
+      y = syncButton(y);
+      if (meta.generation) {
+        groups.forEach(([id, title]) => { y = button(this, title, y, () => this.go({ mode: 'group', group: id })); });
+        y = button(this, 'Por projeto', y, () => this.go({ mode: 'projects' }));
+        y = button(this, 'Por etiqueta', y, () => this.go({ mode: 'labels' }));
+      }
+      y = button(this, `Pendências (${meta.readOnly ? '?' : store.pendingOperations().length})`, y, () => push({ url: 'page/pending/index' }));
       y = button(this, 'Histórico local', y, () => push({ url: 'page/history/index' }));
     }
-    if (!meta.readOnly) y = button(this, data.syncBusy ? 'Sincronizando…' : 'Sincronizar', y, () => this.sync(), { color: colors.green });
-    if (meta.lastSync) y = text(this, `Última sincronização completa:\n${meta.lastSync.replace('T', ' ').slice(0, 16)} UTC`, y, { color: colors.muted, text_size: 18 });
+    const state = describeState({ meta, operations: store.pendingOperations(), nowMs: Date.now(), offsetMinutes: clock.timezoneOffsetMinutes });
+    y = text(this, state.lines.join('\n'), y, { color: toneColors[state.tone], text_size: 18 });
     footer(this, y);
+  },
+  // One list row: optional checkbox, colored priority chip with text, then the title with relation markers.
+  row(task, y, withCheckbox) {
+    const info = priorityInfo(task.priority);
+    const marks = `${task.parentId ? '> ' : ''}${task.childCount ? `[${task.childCount}] ` : ''}`;
+    const open = () => push({ url: 'page/detail/index', params: { id: task.id } });
+    let x = 28;
+    if (withCheckbox) {
+      // A parent with pending children cannot be completed; the box explains instead of acting.
+      const blocked = task.childCount > 0;
+      button(this, blocked ? '[!]' : '[ ]', y, () => {
+        if (blocked) { this.notice = `Conclua as ${task.childCount} subtarefas primeiro.`; this.draw(); return; }
+        this.confirmId = task.id; this.notice = null; this.draw();
+      }, { x, w: 56, h: 52, text_size: 22, ...(blocked ? { color: colors.muted } : { color: colors.green }) });
+      x += 60;
+    }
+    button(this, info.label, y, open, { x, w: 56, h: 52, text_size: 20, color: colors.bg, normal_color: info.color, press_color: info.color });
+    x += 60;
+    return button(this, short(`${marks}${task.title}`, withCheckbox ? 18 : 24), y, open, { x, w: 390 - 28 - x, text_size: 20 });
+  },
+  drawConfirm(store) {
+    const task = store.getTask(this.confirmId);
+    let y = header(this, 'Concluir tarefa?');
+    if (!task) { this.confirmId = null; this.notice = 'Tarefa não está mais no cache. Sincronize para atualizar.'; this.draw(); return; }
+    y = text(this, short(task.title, 90), y, { text_size: 24 }) + 6;
+    const recurring = Boolean(task.due && task.due.is_recurring);
+    if (recurring) y = text(this, 'Recorrente: a conclusão fica só no histórico local, sem envio ao Todoist.', y, { color: colors.orange, text_size: 20 }) + 6;
+    y = button(this, 'Cancelar', y, () => { this.confirmId = null; this.draw(); });
+    y = button(this, recurring ? 'Concluir só no relógio' : 'Confirmar conclusão', y + 20, () => this.complete(store, task.id), { normal_color: 0x16553b, press_color: 0x287955 });
+    footer(this, y);
+  },
+  complete(store, id) {
+    const outcome = completeWithReadback(store, id, watchContext());
+    this.confirmId = null;
+    // Success is shown only after the stored completion was read back.
+    this.notice = outcome.ok ? 'Conclusão salva no relógio. Acompanhe o envio em Histórico local.' : outcome.message;
+    this.draw();
   },
   sync() {
     const data = appData(); if (data.syncBusy || !data.store || data.store.metadata().readOnly) return;
@@ -48,6 +161,6 @@ Page(BasePage({
       data.syncMessage = message; this.draw();
     }).then(() => { this.notice = 'Sincronização completa. Cache disponível offline.'; }).catch((error) => {
       this.notice = errorMessage(error);
-    }).then(() => { data.syncBusy = false; data.syncMessage = 'Offline'; this.draw(); });
+    }).then(() => { data.syncBusy = false; data.syncMessage = ''; this.draw(); });
   }
 }));

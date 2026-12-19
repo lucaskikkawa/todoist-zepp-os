@@ -7,8 +7,12 @@ Page(BasePage({
   draw() {
     const store = storageReady(this); if (!store) return;
     const operations = store.pendingOperations();
-    let y = header(this, 'Pendências', `${operations.length} registros preservados`);
-    if (store.metadata().readOnly) y = text(this, 'Fila indisponível para leitura. Os arquivos foram preservados. Nenhuma conclusão pode ser confirmada nesta sessão.', y, { color: colors.orange });
+    // The queue may shrink after a sync; keep the offset on an existing page.
+    if (this.offset >= operations.length) this.offset = Math.max(0, Math.floor((operations.length - 1) / 8) * 8);
+    const pages = Math.max(1, Math.ceil(operations.length / 8));
+    const unreadable = Boolean(store.metadata().readOnly);
+    let y = header(this, 'Pendências', unreadable ? 'Fila ilegível • contagem desconhecida' : `${operations.length} registros preservados${pages > 1 ? ` • ${this.offset / 8 + 1}/${pages}` : ''}`);
+    if (unreadable) y = text(this, 'Fila ilegível: contagem de pendências desconhecida. Os dados foram preservados sem alteração. Nenhuma conclusão pode ser confirmada nesta sessão.', y, { color: colors.orange });
     else if (!operations.length) y = text(this, 'Nenhuma conclusão pendente.', y);
     operations.slice(this.offset, this.offset + 8).forEach((op) => {
       y = text(this, short(op.baseTask.title, 80), y, { text_size: 24 });
