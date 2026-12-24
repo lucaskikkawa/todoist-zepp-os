@@ -3,10 +3,9 @@ import { push } from '@zos/router';
 import { synchronizeDevice } from '../../shared/adapters/device-sync.js';
 import { watchContext } from '../../shared/adapters/watch-clock.js';
 import { describeState } from '../../shared/domain/status.js';
-import { appData, button, colors, completeWithReadback, errorMessage, footer, header, priorityInfo, short, storageReady, text, toneColors } from '../ui.js';
+import { appData, button, colors, completeWithReadback, errorMessage, footer, header, listLayout, priorityInfo, short, storageReady, text, toneColors } from '../ui.js';
 const groups = [['overdue', 'Atrasadas'], ['today', 'Hoje'], ['upcoming', 'Próximas'], ['no_date', 'Sem data']];
-// Four rows keep the group list and its page controls on one 450 px screen.
-const PAGE = 4;
+// Four rows (five when compact) keep the list and its page controls on one 450 px screen.
 const blankView = { mode: 'home', group: null, projectId: null, label: null, filterName: null, offset: 0 };
 const listModes = ['group', 'project', 'label'];
 Page(BasePage({
@@ -14,11 +13,15 @@ Page(BasePage({
   build() { this.restore(); this.draw(); },
   onResume() { if (this.widgets && !this.destroyed) this.draw(); },
   onDestroy() { this.destroyed = true; },
-  // Resuming is opt-in (Settings) and only reads the device-local copy of the last view.
+  // The start view comes from Settings: home, Today, or the device-local copy of the last view.
   restore() {
     if (this.restored) return; this.restored = true;
     const store = appData().store; if (!store) return;
-    try { const saved = store.lastView(); if (saved) this.view = { ...blankView, ...saved }; } catch { /* Start at the home screen. */ }
+    try {
+      const start = store.preferences().startView;
+      if (start === 'hoje' && store.metadata().generation) this.view = { ...blankView, mode: 'group', group: 'today' };
+      else if (start === 'ultima') { const saved = store.lastView(); if (saved) this.view = { ...blankView, ...saved }; }
+    } catch { /* Start at the home screen. */ }
   },
   go(change) {
     this.view = { ...blankView, ...change }; this.notice = null; this.confirmId = null;
@@ -48,6 +51,8 @@ Page(BasePage({
     if (view.mode === 'group' && !groups.some(([id]) => id === view.group)) this.view = { ...blankView };
     const syncButton = (y, options = {}) => meta.readOnly ? y : button(this, data.syncBusy ? 'Sincronizando…' : 'Sincronizar', y, () => this.sync(), { color: colors.green, ...options });
     const prefs = store.preferences();
+    const { page: PAGE, rowH } = listLayout();
+    this.rowH = rowH;
     const picker = view.mode === 'projects' || view.mode === 'labels';
     let result = null;
     if (listModes.includes(view.mode) || picker) {
@@ -106,7 +111,8 @@ Page(BasePage({
       if (!meta.generation) y = text(this, 'Configure o Todoist no Zepp e sincronize uma vez. Depois, consulte tudo offline.', y, { text_size: 22 });
       y = syncButton(y);
       if (meta.generation) {
-        groups.forEach(([id, title]) => { y = button(this, title, y, () => this.go({ mode: 'group', group: id })); });
+        const counts = store.groupCounts({ today: clock.localDate, timezoneOffsetMinutes: clock.timezoneOffsetMinutes });
+        groups.forEach(([id, title]) => { y = button(this, `${title} (${counts[id]})`, y, () => this.go({ mode: 'group', group: id }), counts[id] ? {} : { color: colors.muted }); });
         y = button(this, 'Por projeto', y, () => this.go({ mode: 'projects' }));
         y = button(this, 'Por etiqueta', y, () => this.go({ mode: 'labels' }));
       }
@@ -129,12 +135,12 @@ Page(BasePage({
       button(this, blocked ? '[!]' : '[ ]', y, () => {
         if (blocked) { this.notice = `Conclua as ${task.childCount} subtarefas primeiro.`; this.draw(); return; }
         this.confirmId = task.id; this.notice = null; this.draw();
-      }, { x, w: 56, h: 52, text_size: 22, ...(blocked ? { color: colors.muted } : { color: colors.green }) });
+      }, { x, w: 56, h: this.rowH, text_size: 22, ...(blocked ? { color: colors.muted } : { color: colors.green }) });
       x += 60;
     }
-    button(this, info.label, y, open, { x, w: 56, h: 52, text_size: 20, color: colors.bg, normal_color: info.color, press_color: info.color });
+    button(this, info.label, y, open, { x, w: 56, h: this.rowH, text_size: 20, color: colors.bg, normal_color: info.color, press_color: info.color });
     x += 60;
-    return button(this, short(`${marks}${task.title}`, withCheckbox ? 18 : 24), y, open, { x, w: 390 - 28 - x, text_size: 20 });
+    return button(this, short(`${marks}${task.title}`, withCheckbox ? 18 : 24), y, open, { x, w: 390 - 28 - x, h: this.rowH, text_size: 20 });
   },
   drawConfirm(store) {
     const task = store.getTask(this.confirmId);

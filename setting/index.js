@@ -1,3 +1,4 @@
+import { PREFERENCE_DEFAULTS, PREFERENCE_KEYS, PREFERENCE_OPTIONS, validChoice } from '../shared/domain/preferences.js';
 // Draft credentials stay only in memory until the explicit save action.
 let tokenDraft = "";
 // Screen-only feedback; never contains the token.
@@ -25,6 +26,14 @@ function readConnection(storage, configured) {
   const state = !configured ? 'missing' : stored && CONNECTION_LABELS[stored.state] ? stored.state : null;
   const [label, color] = state ? CONNECTION_LABELS[state] : ['Token salvo, ainda não verificado', '#adb9c5'];
   return { state, label, color, checkedAt: state && state !== 'missing' && stored ? stamp(stored.checkedAt) : null };
+}
+const PREFERENCE_FIELDS = [['theme', 'Tema'], ['fontSize', 'Tamanho do texto'], ['density', 'Lista de tarefas'], ['startView', 'Tela inicial']];
+// v0.2 stored only "resume"; it is shown as "Última visualização" until another start view is chosen.
+function currentChoice(storage, name) {
+  const value = storage.getItem(PREFERENCE_KEYS[name]);
+  if (validChoice(name, value)) return value;
+  if (name === 'startView' && storage.getItem('pulso.prefs.resume') === 'true') return 'ultima';
+  return PREFERENCE_DEFAULTS[name];
 }
 function requestCheck(storage) {
   storage.setItem(CONNECTION_KEY, JSON.stringify({ state: 'checking', checkedAt: new Date().toISOString() }));
@@ -86,12 +95,14 @@ AppSettingsPage({
         onChange(value) { storage.setItem('pulso.prefs.checkbox', value ? 'true' : 'false'); }
       }),
       Text({ paragraph: true }, 'Desativada por padrão, para evitar toques acidentais. Ativada, cada tarefa ganha uma caixa [ ] que pede confirmação antes de concluir. Tarefas com subtarefas pendentes ficam bloqueadas e recorrentes continuam só no histórico local.'),
-      Toggle({
-        label: 'Retomar a última visualização',
-        value: storage.getItem('pulso.prefs.resume') === 'true',
-        onChange(value) { storage.setItem('pulso.prefs.resume', value ? 'true' : 'false'); }
-      }),
-      Text({ paragraph: true }, 'Desativada por padrão: o Pulso abre sempre no início. Ativada, ele reabre o grupo, projeto ou etiqueta que você estava vendo, guardado só no relógio.'),
+      Text({ paragraph: true, bold: true }, 'Aparência e início'),
+      ...PREFERENCE_FIELDS.map(([name, label]) => Select({
+        label,
+        options: PREFERENCE_OPTIONS[name].map(([value, title]) => ({ name: title, value })),
+        value: currentChoice(storage, name),
+        onChange(value) { if (validChoice(name, value)) storage.setItem(PREFERENCE_KEYS[name], value); }
+      })),
+      Text({ paragraph: true }, 'Tela inicial: Início mostra os grupos; Hoje abre direto nas tarefas de hoje; Última visualização reabre o grupo, projeto ou etiqueta que você estava vendo.'),
       Text({ paragraph: true, bold: true }, 'Conexão e sincronização'),
       Text({ paragraph: true }, storage.getItem('pulso.status') || 'Aguardando a primeira sincronização.'),
       Text({ paragraph: true, bold: true }, pendingUnreadable ? 'Pendências para revisão' : `Pendências para revisão (${pending.length})`)

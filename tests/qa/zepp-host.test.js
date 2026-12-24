@@ -3,6 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+// v0.4 added appearance fields; these v0.2 checks look only at the original two.
+const legacyPrefs = (prefs) => ({ checkboxInList: prefs.checkboxInList, resumeLastView: prefs.resumeLastView });
 
 const state = globalThis.__pulsoQaHost = {
   files: new Map(),
@@ -102,7 +104,7 @@ test('QA Zepp host mock: actual App cold start loads local journal before any ne
 globalThis.Page = (options) => { state.pages.push(options); };
 globalThis.AppSideService = (options) => { state.side = options; };
 globalThis.AppSettingsPage = (options) => { state.settingsPage = options; };
-for (const name of ['View', 'Text', 'TextInput', 'Button', 'Toggle']) globalThis[name] = (props, children) => ({ component: name, props, children });
+for (const name of ['View', 'Text', 'TextInput', 'Button', 'Toggle', 'Select']) globalThis[name] = (props, children) => ({ component: name, props, children });
 await import('../../page/tasks/index.js');
 await import('../../page/detail/index.js');
 await import('../../page/pending/index.js');
@@ -110,7 +112,9 @@ await import('../../page/history/index.js');
 await import('../../setting/index.js');
 await import('../../app-side/index.js');
 
-const findButton = (label) => state.widgets.find((item) => item.type === 'BUTTON' && item.props.text === label);
+// v0.4 home buttons carry a count, e.g. "Hoje (2)"; a bare group name still finds them.
+const findButton = (label) => state.widgets.find((item) => item.type === 'BUTTON' && item.props.text === label)
+  || state.widgets.find((item) => item.type === 'BUTTON' && new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(\\d+\\)$`).test(item.props.text));
 
 test('QA Zepp host mock: Settings never renders persisted token and accepts replacement only on phone', () => {
   const storage = { getItem: (key) => state.settings.get(key) ?? null, setItem: (key,value) => state.settings.set(key,value), removeItem: (key) => state.settings.delete(key) };
@@ -224,16 +228,24 @@ test('QA Zepp host mock: corrupt queue opens raw cached tasks read only without 
 
 const shown = (needle) => state.widgets.some((item) => String(item.props.text).includes(needle));
 
-test('QA Zepp host mock: Settings expose both opt-in preferences, off by default, without touching the token', () => {
+test('QA Zepp host mock: Settings expose the checkbox toggle and four appearance choices, without touching the token', () => {
   state.settings.clear();
   const storage = { getItem: (key) => state.settings.get(key) ?? null, setItem: (key,value) => state.settings.set(key,value), removeItem: (key) => state.settings.delete(key) };
-  const toggles = () => state.settingsPage.build({ settingsStorage: storage }).children.filter((node) => node.component === 'Toggle');
-  assert.deepEqual(toggles().map((node) => node.props.value), [false, false]);
-  toggles()[0].props.onChange(true); toggles()[1].props.onChange(true);
+  const nodes = (component) => state.settingsPage.build({ settingsStorage: storage }).children.filter((node) => node.component === component);
+  assert.deepEqual(nodes('Toggle').map((node) => node.props.value), [false]);
+  assert.deepEqual(nodes('Select').map((node) => node.props.value), ['padrao', 'medio', 'normal', 'inicio']);
+  nodes('Toggle')[0].props.onChange(true);
+  nodes('Select')[3].props.onChange('ultima');
+  nodes('Select')[0].props.onChange('nao-existe');
   assert.equal(state.settings.get('pulso.prefs.checkbox'), 'true');
-  assert.equal(state.settings.get('pulso.prefs.resume'), 'true');
-  assert.deepEqual(toggles().map((node) => node.props.value), [true, true]);
+  assert.equal(state.settings.get('pulso.prefs.start'), 'ultima');
+  assert.equal(state.settings.has('pulso.prefs.theme'), false);
+  assert.deepEqual(nodes('Select').map((node) => node.props.value), ['padrao', 'medio', 'normal', 'ultima']);
   assert.equal(state.settings.has('pulso.token'), false);
+  // A v0.2 "resume" value is still shown as the last view.
+  state.settings.delete('pulso.prefs.start'); state.settings.set('pulso.prefs.resume', 'true');
+  assert.equal(nodes('Select')[3].props.value, 'ultima');
+  state.settings.delete('pulso.prefs.resume'); state.settings.set('pulso.prefs.start', 'ultima');
 });
 
 test('QA Zepp host mock: v0.2 pages — filters, priority, parent guard, list checkbox with confirmation, resume', async () => {
@@ -254,7 +266,7 @@ test('QA Zepp host mock: v0.2 pages — filters, priority, parent guard, list ch
   const { synchronizeDevice } = await import('../../shared/adapters/device-sync.js');
   const store = state.app.globalData.store;
   await synchronizeDevice(store, request);
-  assert.deepEqual(store.preferences(), { checkboxInList: true, resumeLastView: true });
+  assert.deepEqual(legacyPrefs(store.preferences()), { checkboxInList: true, resumeLastView: true });
   const [tasks, detail] = state.pages;
   tasks.onInit(); tasks.build();
   assert.ok(findButton('Atrasadas') && findButton('Hoje') && findButton('Próximas') && findButton('Sem data'));
@@ -301,6 +313,31 @@ test('QA Zepp host mock: v0.2 pages — filters, priority, parent guard, list ch
   assert.ok(findButton('Outra'));
   tasks.onInit(); tasks.build();
   assert.ok(findButton('Por projeto'));
+});
+
+test('QA Zepp host mock: v0.4 appearance — counts on home, Today as start view, compact list, theme and large text', async () => {
+  state.files.clear(); state.widgets.length = 0; state.app.onCreate();
+  const store = state.app.globalData.store;
+  const tasks = Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, title: `Hoje ${i}`, projectId: 'p', priority: 1, due: { date: '2026-10-20' }, revision: 'r' }))
+    .concat([{ id: 'late', title: 'Atrasada', projectId: 'p', priority: 1, due: { date: '2026-10-19' }, revision: 'r' }]);
+  store.beginGeneration({ id: 'g4', accountId: 'a', blockCount: 1, count: tasks.length });
+  store.stageBlock('g4', 0, tasks); store.activateGeneration('g4');
+  const [page] = state.pages;
+  page.onInit(); page.build();
+  assert.ok(findButton('Hoje (7)') && findButton('Atrasadas (1)') && findButton('Próximas (0)'));
+  const normalPanel = findButton('Hoje (7)').props.normal_color;
+  store.setPreferences({ startView: 'hoje', density: 'compacta', theme: 'grafite', fontSize: 'grande' });
+  state.widgets.length = 0; page.onInit(); page.build();
+  // Starts directly in Today, five rows per page, 7 tasks → 2 pages.
+  assert.ok(shown('7 tarefas • 1/2'));
+  assert.equal(state.widgets.filter((item) => item.type === 'BUTTON' && /^Hoje \d$/.test(item.props.text)).length, 5);
+  const row = findButton('Hoje 0');
+  assert.ok(row.props.h >= 44 && row.props.text_size > 20, 'large text grows text and keeps rows at least compact height');
+  assert.notEqual(row.props.normal_color, normalPanel);
+  store.setPreferences({ startView: 'inicio', density: 'normal', theme: 'padrao', fontSize: 'medio' });
+  state.widgets.length = 0; page.onInit(); page.build();
+  assert.equal(findButton('Hoje (7)').props.normal_color, normalPanel);
+  assert.equal(findButton('Hoje (7)').props.text_size, 23);
 });
 
 test('QA Zepp host mock: detail of a parent shows children and blocks completion', async () => {
@@ -350,5 +387,5 @@ test('QA Zepp host mock: unreadable queue UI never says "Sem pendências"; unrec
 
 test.after(() => {
   hooks.deregister();
-  for (const name of ['App', 'getApp', 'Page', 'AppSideService', 'AppSettingsPage', 'View', 'Text', 'TextInput', 'Button', 'Toggle']) delete globalThis[name];
+  for (const name of ['App', 'getApp', 'Page', 'AppSideService', 'AppSettingsPage', 'View', 'Text', 'TextInput', 'Button', 'Toggle', 'Select']) delete globalThis[name];
 });

@@ -10,6 +10,8 @@ import { describeState } from '../../shared/domain/status.js';
 import { normalizeTask, priorityInfo } from '../../shared/domain/tasks.js';
 import { checkedWrite, checksum } from '../../shared/storage/integrity.js';
 import { MemoryFs, fixtureTask } from '../helpers/memory-fs.js';
+// v0.4 added appearance fields; these v0.2 checks look only at the original two.
+const legacyPrefs = (prefs) => ({ checkboxInList: prefs.checkboxInList, resumeLastView: prefs.resumeLastView });
 
 function setup() {
   const fs = new MemoryFs(); let id = 0;
@@ -87,7 +89,7 @@ test('v0.1 cache migrates on read: nothing lost, new fields default safely, file
   assert.equal(store.listTasks({ label: 'x' }).total, 0);
   assert.equal(store.listTasks({ projectId: 'p1' }).total, 3);
   assert.equal(fs.read('tasks-g1-0.json'), before);
-  assert.deepEqual(store.preferences(), { checkboxInList: false, resumeLastView: false });
+  assert.deepEqual(legacyPrefs(store.preferences()), { checkboxInList: false, resumeLastView: false });
 });
 
 test('v0.1 pendings and history survive migration to a v2 generation', () => {
@@ -185,14 +187,14 @@ test('last view is opt-in, persisted on the device and sanitized', () => {
 
 test('preferences default safely, ignore non-boolean input and tolerate a corrupt file', () => {
   const { fs, options, store } = setup(); install(store, sample());
-  assert.deepEqual(store.preferences(), { checkboxInList: false, resumeLastView: false });
+  assert.deepEqual(legacyPrefs(store.preferences()), { checkboxInList: false, resumeLastView: false });
   store.setPreferences({ checkboxInList: 'true', resumeLastView: 1 });
-  assert.deepEqual(store.preferences(), { checkboxInList: false, resumeLastView: false });
+  assert.deepEqual(legacyPrefs(store.preferences()), { checkboxInList: false, resumeLastView: false });
   store.setPreferences({ checkboxInList: true });
   assert.equal(createDeviceStore(fs, options).preferences().checkboxInList, true);
   fs.write('prefs.json', 'torn');
-  assert.deepEqual(createDeviceStore(fs, options).preferences(), { checkboxInList: false, resumeLastView: false });
-  assert.deepEqual(store.setPreferences(undefined), { checkboxInList: false, resumeLastView: false });
+  assert.deepEqual(legacyPrefs(createDeviceStore(fs, options).preferences()), { checkboxInList: false, resumeLastView: false });
+  assert.deepEqual(legacyPrefs(store.setPreferences(undefined)), { checkboxInList: false, resumeLastView: false });
 });
 
 test('read-only store never writes the last view', () => {
@@ -246,7 +248,7 @@ test('sync applies optional preferences after the generation; missing field keep
     throw new Error(`UNEXPECTED ${method}${params.index}`);
   };
   await synchronizeDevice(store, remote());
-  assert.deepEqual(store.preferences(), { checkboxInList: false, resumeLastView: false });
+  assert.deepEqual(legacyPrefs(store.preferences()), { checkboxInList: false, resumeLastView: false });
   assert.deepEqual(store.getTask('1').labels, ['x']);
   const tasksB = tasks;
   store.beginGeneration({ id: 'n2', accountId: 'a', blockCount: 1, count: 1 }); store.stageBlock('n2', 0, tasksB); store.activateGeneration('n2');
@@ -259,7 +261,7 @@ test('bridge manifest carries preferences from settings and nothing else is adde
   const coordinator = { pullTasks: async () => ({ accountId: 'a', syncedAt: '2026-10-21T12:00:00Z', tasks: [{ id: '1', title: 'a', labels: ['x'] }] }) };
   const bridge = createBridge({ coordinator, store: { list: () => [] }, settings });
   const manifest = await bridge.handle({ method: 'pulso.snapshot', params: { protocol: PROTOCOL_VERSION, accountId: 'a' } });
-  assert.deepEqual(manifest.preferences, { checkboxInList: true, resumeLastView: false });
+  assert.deepEqual(legacyPrefs(manifest.preferences), { checkboxInList: true, resumeLastView: false });
   const block = await bridge.handle({ method: 'pulso.block', params: { protocol: PROTOCOL_VERSION, accountId: 'a', id: manifest.id, index: 0 } });
   assert.deepEqual(block.tasks[0].labels, ['x']);
   await assert.rejects(bridge.handle({ method: 'pulso.snapshot', params: { protocol: 2, accountId: 'a' } }), /PROTOCOL_MISMATCH/);

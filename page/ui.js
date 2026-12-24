@@ -1,21 +1,44 @@
 import { createWidget, deleteWidget, widget, align, text_style, getTextLayout } from '@zos/ui';
 import { back } from '@zos/router';
 import { priorityInfo } from '../shared/domain/tasks.js';
-export const APP_VERSION = '0.3.0';
-export const colors = { bg: 0x0b1117, panel: 0x1c2935, green: 0x59e0a4, ink: 0xf3f6f8, muted: 0xadb9c5, orange: 0xffc36b };
+export const APP_VERSION = '0.4.0';
+// Themes change panels, accent and text; the background stays the system black of the watch.
+const THEMES = {
+  padrao: { panel: 0x1c2935, press: 0x355144, green: 0x59e0a4, ink: 0xf3f6f8, muted: 0xadb9c5, orange: 0xffc36b },
+  grafite: { panel: 0x2b3036, press: 0x4a525a, green: 0x7cc4ff, ink: 0xf1f1f1, muted: 0xb5bcc4, orange: 0xffc36b },
+  contraste: { panel: 0x262626, press: 0x4d4d4d, green: 0xffe066, ink: 0xffffff, muted: 0xe6e6e6, orange: 0xffb74d }
+};
+const SCALES = { pequeno: 0.9, medio: 1, grande: 1.15 };
+// Mutable on purpose: pages read colors.* while drawing, after applyAppearance().
+export const colors = { bg: 0x0b1117, ...THEMES.padrao };
+let scale = 1;
+let density = 'normal';
+export function applyAppearance(prefs = {}) {
+  Object.assign(colors, THEMES[prefs.theme] || THEMES.padrao);
+  scale = SCALES[prefs.fontSize] || 1;
+  density = prefs.density === 'compacta' ? 'compacta' : 'normal';
+}
+export function size(value) { return Math.round(value * scale); }
+// Rows per list page and row height; compact trades height for one more row.
+export function listLayout() { return density === 'compacta' ? { page: 5, rowH: 44 } : { page: 4, rowH: 52 }; }
 export function appData() { return getApp()._options.globalData; }
 export function clear(page) { (page.widgets || []).forEach((item) => deleteWidget(item)); page.widgets = []; }
 function add(page, type, props) { const item = createWidget(type, props); page.widgets.push(item); return item; }
 export function text(page, value, y, options = {}) {
   const opts = { x: 28, w: 334, text_size: 24, color: colors.ink, align_h: align.LEFT, align_v: align.CENTER_V, text_style: text_style.WRAP, ...options };
+  opts.text_size = size(opts.text_size);
   const h = opts.h || Math.max(36, getTextLayout(String(value), { text_size: opts.text_size, text_width: opts.w, wrapped: 1 }).height + 12);
   add(page, widget.TEXT, { ...opts, y, h, text: String(value) });
   return y + h;
 }
 export function button(page, label, y, click, options = {}) {
-  add(page, widget.BUTTON, { x: 28, y, w: 334, h: 52, radius: 14, text_size: 23, color: colors.ink,
-    normal_color: colors.panel, press_color: 0x355144, text: label, click_func: click, ...options });
-  return y + (options.h || 52) + 10;
+  const props = { x: 28, y, w: 334, h: 52, radius: 14, text_size: 23, color: colors.ink,
+    normal_color: colors.panel, press_color: colors.press, text: label, click_func: click, ...options };
+  // Larger text needs taller buttons; smaller text keeps the layout's height.
+  props.h = Math.max(props.h, Math.round(props.h * scale));
+  props.text_size = size(props.text_size);
+  add(page, widget.BUTTON, props);
+  return y + props.h + 10;
 }
 // titleOptions narrows the title when a page places controls on the right of the title row.
 export function header(page, title, subtitle = '', titleOptions = {}) {
@@ -26,7 +49,11 @@ export function header(page, title, subtitle = '', titleOptions = {}) {
 export function footer(page, y) { text(page, `Pulso • ${APP_VERSION}`, y + 8, { text_size: 18, color: colors.muted, h: 42 }); }
 export function storageReady(page) {
   const data = appData();
-  if (data.store) return data.store;
+  if (data.store) {
+    try { applyAppearance(data.store.preferences()); } catch { applyAppearance(); }
+    return data.store;
+  }
+  applyAppearance();
   let y = header(page, 'Dados protegidos');
   // Never a dead end: the user can always leave without touching stored files.
   y = text(page, 'Não foi possível ler os dados. Nada foi apagado. Feche e reabra o Pulso. Não reinstale: isso apaga os dados.', y, { text_size: 22 }) + 12;

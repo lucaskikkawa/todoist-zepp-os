@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0] - 2026-12-24
+
+### Aparência e tela inicial
+
+- Configurações no Zepp: tema (Padrão, Grafite, Alto contraste), tamanho do texto (Pequeno, Médio, Grande), lista Normal (4 por página) ou Compacta (5) e tela inicial (Início, Hoje, Última visualização).
+- A tela inicial do relógio mostra quantas tarefas há em Atrasadas, Hoje, Próximas e Sem data.
+- "Retomar a última visualização" da v0.2 vira a opção Última visualização; o valor salvo é mantido.
+- As preferências seguem pela sincronização e ficam no relógio; valores inválidos voltam ao padrão.
+
 ## [0.3.0] - 2026-12-24
 
 ### Conexão com o Todoist

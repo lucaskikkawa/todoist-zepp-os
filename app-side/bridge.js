@@ -1,6 +1,7 @@
 import { checksum } from '../shared/storage/integrity.js';
 import { PROTOCOL_VERSION } from '../shared/adapters/device-sync.js';
 import { connectionStateFor, writeConnection } from './connection.js';
+import { preferencesFromSettings } from '../shared/domain/preferences.js';
 
 /** Pull-based application protocol; a restarted Side Service discards only its staging snapshot. */
 export function createBridge({ coordinator, store, settings, now = () => Date.now() }) {
@@ -9,7 +10,7 @@ export function createBridge({ coordinator, store, settings, now = () => Date.no
   let busy = false;
   // Optional, additive manifest field: absent or invalid values leave watch defaults untouched.
   const preferences = () => {
-    try { return { checkboxInList: settings.getItem('pulso.prefs.checkbox') === 'true', resumeLastView: settings.getItem('pulso.prefs.resume') === 'true' }; } catch { return undefined; }
+    try { return preferencesFromSettings(settings); } catch { return undefined; }
   };
   const saveStatus = (value) => settings.setItem('pulso.status', value);
   function publish(accountId) {

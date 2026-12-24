@@ -2,6 +2,7 @@ import { checkedWrite, clone, decode, fail } from '../storage/integrity.js';
 import { Journal } from '../storage/journal.js';
 import { matchesFilter, normalizeTask, SCHEMA_VERSION, taskGroup } from './tasks.js';
 import { dateInLocalTimezone, isRecurring, isSimpleDaily, nextDailyDate } from '../recurrence/daily.js';
+import { PREFERENCE_DEFAULTS, sanitizePreferences } from './preferences.js';
 
 function defaultUuid() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
@@ -193,6 +194,12 @@ export class DeviceStore {
     const counts = this.childCounts(tasks.map((task) => task.id));
     return { tasks: tasks.map((task) => ({ ...task, childCount: counts[task.id] || 0 })), total: count, offset, hasMore: offset + tasks.length < count };
   }
+  /** One pass over the cache: active tasks per date group, for the home screen. */
+  groupCounts({ timezoneOffsetMinutes = this.now().getTimezoneOffset(), today = dateInLocalTimezone(this.now().toISOString(), timezoneOffsetMinutes) } = {}) {
+    const counts = { overdue: 0, today: 0, upcoming: 0, no_date: 0 };
+    this.forEachTask((raw) => { const task = this.effectiveTask(raw); if (task) counts[taskGroup(task, today, timezoneOffsetMinutes)] += 1; });
+    return counts;
+  }
   childCounts(parentIds) {
     const wanted = new Set(parentIds); const counts = {};
     if (!wanted.size) return counts;
@@ -225,24 +232,22 @@ export class DeviceStore {
   readPrefs() {
     const stored = decode(this.fs.read('prefs.json'));
     const valid = stored && stored.version === 1;
-    return {
-      checkboxInList: Boolean(valid && stored.checkboxInList === true),
-      resumeLastView: Boolean(valid && stored.resumeLastView === true),
-      lastView: valid && stored.resumeLastView === true ? sanitizeView(stored.lastView) : null
-    };
+    // prefs.json v1 from v0.2 has only the two booleans; sanitizePreferences maps resumeLastView to startView.
+    const prefs = valid ? sanitizePreferences(stored) : { ...PREFERENCE_DEFAULTS };
+    return { ...prefs, resumeLastView: prefs.startView === 'ultima', lastView: valid && prefs.startView === 'ultima' ? sanitizeView(stored.lastView) : null };
   }
-  preferences() { const { checkboxInList, resumeLastView } = this.readPrefs(); return { checkboxInList, resumeLastView }; }
-  writePrefs(prefs) { checkedWrite(this.fs, 'prefs.json', { version: 1, ...prefs }); }
-  /** Safe defaults: anything not strictly boolean keeps the previous value. */
+  preferences() { const { lastView, ...prefs } = this.readPrefs(); return prefs; }
+  writePrefs(prefs) {
+    const { resumeLastView, ...rest } = prefs;
+    checkedWrite(this.fs, 'prefs.json', { version: 1, ...rest, resumeLastView: rest.startView === 'ultima' });
+  }
+  /** Safe defaults: anything not strictly valid keeps the previous value. */
   setPreferences(input) {
     this.assertWritable();
     if (!input || typeof input !== 'object') return this.preferences();
     const current = this.readPrefs();
-    const next = {
-      checkboxInList: typeof input.checkboxInList === 'boolean' ? input.checkboxInList : current.checkboxInList,
-      resumeLastView: typeof input.resumeLastView === 'boolean' ? input.resumeLastView : current.resumeLastView
-    };
-    next.lastView = next.resumeLastView ? current.lastView : null;
+    const next = sanitizePreferences(input, current);
+    next.lastView = next.startView === 'ultima' ? current.lastView : null;
     this.writePrefs(next);
     return this.preferences();
   }
@@ -250,7 +255,7 @@ export class DeviceStore {
   saveLastView(view) {
     if (this.readOnly) return false;
     const current = this.readPrefs();
-    if (!current.resumeLastView) return false;
+    if (current.startView !== 'ultima') return false;
     this.writePrefs({ ...current, lastView: sanitizeView(view) });
     return true;
   }
