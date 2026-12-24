@@ -1,5 +1,6 @@
 import { checksum } from '../shared/storage/integrity.js';
 import { PROTOCOL_VERSION } from '../shared/adapters/device-sync.js';
+import { connectionStateFor, writeConnection } from './connection.js';
 
 /** Pull-based application protocol; a restarted Side Service discards only its staging snapshot. */
 export function createBridge({ coordinator, store, settings, now = () => Date.now() }) {
@@ -23,6 +24,7 @@ export function createBridge({ coordinator, store, settings, now = () => Date.no
       try {
         if (method === 'pulso.identify') {
           const result = await coordinator.identify();
+          try { writeConnection(settings, 'connected', now()); } catch { /* Status is informative only. */ }
           saveStatus('Conta conectada. Sincronização em andamento.');
           publish(result.accountId);
           return result;
@@ -62,6 +64,11 @@ export function createBridge({ coordinator, store, settings, now = () => Date.no
       } finally { busy = false; }
     },
     resolve(accountId, uuid) { const result = coordinator.resolve(accountId, uuid); publish(accountId); return result; },
-    failed() { saveStatus('Sincronização interrompida. Cache e conclusões permanecem no relógio. Confira token, Bluetooth e internet.'); }
+    failed(error) {
+      saveStatus('Sincronização interrompida. Cache e conclusões permanecem no relógio. Confira token, Bluetooth e internet.');
+      const state = connectionStateFor(error);
+      // Only credential and connectivity outcomes describe the connection; protocol faults do not.
+      if (['missing', 'invalid', 'offline'].includes(state)) { try { writeConnection(settings, state, now()); } catch { /* Informative only. */ } }
+    }
   };
 }

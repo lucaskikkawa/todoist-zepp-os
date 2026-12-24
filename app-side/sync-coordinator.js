@@ -11,16 +11,24 @@ function validateOperation(op, accountId) {
       !['pending', 'retry', 'conflict', 'blocked_recurring'].includes(op.state)) return false;
   if (op.state === 'blocked_recurring' && op.command === null) return true;
   const c = op.command;
-  return c && c.uuid === op.uuid && c.type === 'item_complete' && c.args && c.args.id === op.taskId &&
-    Object.keys(c.args).sort().join(',') === 'date_completed,id' &&
-    typeof c.args.date_completed === 'string' && /Z$/.test(c.args.date_completed) &&
-    Number.isFinite(Date.parse(c.args.date_completed));
+  if (!c || c.uuid !== op.uuid || c.type !== 'item_complete' || !c.args || c.args.id !== op.taskId) return false;
+  // v1 uses completed_at; date_completed is kept only for operations queued by v0.1/v0.2.
+  const keys = Object.keys(c.args).sort().join(',');
+  const instant = keys === 'completed_at,id' ? c.args.completed_at : keys === 'date_completed,id' ? c.args.date_completed : null;
+  return typeof instant === 'string' && /Z$/.test(instant) && Number.isFinite(Date.parse(instant));
+}
+
+/** Server-generated text (string, lang) is not a scheduling change; date, time, zone and recurrence are. */
+export function dueKey(due) {
+  if (!due) return null;
+  const date = due.datetime || due.date || null;
+  return JSON.stringify([date, due.timezone || null, Boolean(due.is_recurring)]);
 }
 
 function sameTask(base, remote) {
   return base.id === remote.id && base.title === remote.title && base.projectId === remote.projectId &&
     base.parentId === remote.parentId && base.priority === remote.priority && base.revision === remote.revision &&
-    JSON.stringify(base.due) === JSON.stringify(remote.due);
+    dueKey(base.due) === dueKey(remote.due);
 }
 
 export class SyncCoordinator {

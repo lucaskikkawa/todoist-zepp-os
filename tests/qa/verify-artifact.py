@@ -23,7 +23,7 @@ with zipfile.ZipFile(path) as bundle:
         with zipfile.ZipFile(io.BytesIO(package.read('device.zip'))) as device:
             config = json.loads(device.read('app.json'))
             assert config['app']['appId'] == source['app']['appId']
-            assert config['app']['version']['name'] == '0.2.0'
+            assert config['app']['version'] == source['app']['version']
             assert config['runtime']['type'] == 2
             assert config['runtime']['apiVersion']['minVersion'] == '4.2'
             assert config['designWidth'] == 390

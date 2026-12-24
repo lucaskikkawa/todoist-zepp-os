@@ -289,7 +289,9 @@ export class DeviceStore {
     };
     const operation = {
       uuid, taskId: task.id, accountId: event.accountId, completionId: eventId,
-      command: isRecurring(task) ? null : { type: 'item_complete', uuid, args: { id: task.id, date_completed: completedAt } },
+      // API v1 names the historical instant completed_at (official TypeScript SDK); queued v0.1/v0.2
+      // operations keep their original date_completed payload because UUID and arguments are immutable.
+      command: isRecurring(task) ? null : { type: 'item_complete', uuid, args: { id: task.id, completed_at: completedAt } },
       baseTask: original, state: isRecurring(task) ? 'blocked_recurring' : 'pending'
     };
     this.journal.commit((state) => { state.completions.push(event); state.operations.push(operation); });

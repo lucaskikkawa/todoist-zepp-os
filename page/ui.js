@@ -1,7 +1,7 @@
 import { createWidget, deleteWidget, widget, align, text_style, getTextLayout } from '@zos/ui';
 import { back } from '@zos/router';
 import { priorityInfo } from '../shared/domain/tasks.js';
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.3.0';
 export const colors = { bg: 0x0b1117, panel: 0x1c2935, green: 0x59e0a4, ink: 0xf3f6f8, muted: 0xadb9c5, orange: 0xffc36b };
 export function appData() { return getApp()._options.globalData; }
 export function clear(page) { (page.widgets || []).forEach((item) => deleteWidget(item)); page.widgets = []; }

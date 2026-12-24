@@ -217,7 +217,7 @@ test('optional list checkbox: confirmed completion is persisted and readable bef
   assert.equal(restarted.history().some((item) => item.id === event.id), true);
   assert.equal(restarted.getTask('3'), null);
   const operation = restarted.pendingOperations().find((op) => op.completionId === event.id);
-  assert.deepEqual(operation.command.args, { id: '3', date_completed: event.completedAt });
+  assert.deepEqual(operation.command.args, { id: '3', completed_at: event.completedAt });
   // A repeated tap keeps the original UUID and arguments.
   assert.equal(restarted.completeTask('3').operationUuid, event.operationUuid);
   assert.equal(restarted.pendingOperations().length, 1);

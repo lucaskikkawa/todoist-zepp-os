@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0] - 2026-12-24
+
+### Conexão com o Todoist
+
+- Configurações no Zepp com estado da conexão (sem token, verificando, conectado, token inválido, sem internet) e horário da última verificação.
+- Botão Verificar token; salvar um token novo já verifica. Apenas o estado e o horário ficam salvos, nunca o token ou dados da conta.
+- Instruções de onde copiar o token e confirmação antes de apagar o token.
+- A sincronização também atualiza o estado: conectado ao identificar a conta, inválido em 401/403, sem internet em falhas de rede.
+
+### Correções
+
+- `item_complete` passa a enviar `completed_at`, como no SDK oficial TypeScript da API v1. Operações antigas da fila mantêm `date_completed`.
+- O conflito de vencimento ignora o texto gerado pelo Todoist (`string`, `lang`) e compara data, hora, fuso e recorrência.
+
 ## [0.2.0] - 2026-12-19
 
 ### Navegação e leitura offline

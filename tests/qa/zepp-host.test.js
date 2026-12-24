@@ -166,7 +166,7 @@ test('QA Zepp host mock: actual Side native fetch wrapper, task page and detail 
   history.onInit(); history.build(); assert.ok(state.widgets.some((item) => item.props.text.includes('Dia local: 2026-10-20')));
   await synchronizeDevice(state.app.globalData.store, request);
   assert.equal(commands.length, 1);
-  assert.equal(commands[0].args.date_completed, '2026-10-21T02:15:30.500Z');
+  assert.equal(commands[0].args.completed_at, '2026-10-21T02:15:30.500Z');
   assert.equal(state.app.globalData.store.pendingOperations().length, 0);
   assert.equal(state.app.globalData.store.history()[0].state, 'confirmed');
   assert.doesNotMatch(JSON.stringify([...state.files]), /SIMULATED_REPLACEMENT/);

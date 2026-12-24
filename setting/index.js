@@ -5,6 +5,31 @@ let notice = '';
 let confirmRemove = false;
 // Settings rebuild on storage changes; this key carries no data, it only forces a redraw.
 function refresh(storage) { storage.setItem('pulso.settingsRefresh', String(Date.now())); }
+// Mirrors app-side/connection.js; the Settings App only reads the stored state.
+const CONNECTION_KEY = 'pulso.connection';
+const CHECK_KEY = 'pulso.checkRequest';
+const CONNECTION_LABELS = {
+  missing: ['Sem token', '#ffc36b'], checking: ['Verificando…', '#adb9c5'], connected: ['Conectado', '#59e0a4'],
+  invalid: ['Token inválido: substitua o token', '#ff8a80'], offline: ['Sem internet no celular: tente de novo', '#ffc36b'],
+  error: ['Não foi possível verificar agora', '#ffc36b']
+};
+function stamp(iso) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms); const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function readConnection(storage, configured) {
+  let stored = null;
+  try { stored = JSON.parse(storage.getItem(CONNECTION_KEY) || 'null'); } catch { stored = null; }
+  const state = !configured ? 'missing' : stored && CONNECTION_LABELS[stored.state] ? stored.state : null;
+  const [label, color] = state ? CONNECTION_LABELS[state] : ['Token salvo, ainda não verificado', '#adb9c5'];
+  return { state, label, color, checkedAt: state && state !== 'missing' && stored ? stamp(stored.checkedAt) : null };
+}
+function requestCheck(storage) {
+  storage.setItem(CONNECTION_KEY, JSON.stringify({ state: 'checking', checkedAt: new Date().toISOString() }));
+  storage.setItem(CHECK_KEY, String(Date.now()));
+}
 AppSettingsPage({
   build(props) {
     const storage = props.settingsStorage;
@@ -13,15 +38,19 @@ AppSettingsPage({
     try { pending = JSON.parse(storage.getItem('pulso.pending') || '[]'); } catch { pendingUnreadable = true; /* Preserve persisted data; show status. */ }
     if (!Array.isArray(pending)) { pending = []; pendingUnreadable = true; }
     const confirm = storage.getItem('pulso.confirmResolve');
+    const connection = readConnection(storage, configured);
     const children = [
       Text({ paragraph: true, bold: true }, 'Pulso • Todoist'),
       Text({ paragraph: true }, 'Todas as tarefas no relógio, inclusive futuras e sem data. Configure o token aqui e toque em Sincronizar no relógio.'),
-      Text({ paragraph: true }, configured ? 'Token configurado' : 'Token não configurado')
+      Text({ paragraph: true, bold: true }, 'Conexão com o Todoist'),
+      Text({ paragraph: true }, 'No Todoist pelo navegador, abra Configurações → Integrações → Desenvolvedor e toque em Copiar token de API. Cole o token aqui.'),
+      View({ style: { color: connection.color } }, [Text({ paragraph: true, bold: true }, `● ${connection.label}`)])
     ];
+    if (connection.checkedAt) children.push(Text({ paragraph: true }, `Última verificação: ${connection.checkedAt}`));
     if (notice) children.push(Text({ paragraph: true, bold: true }, notice));
     children.push(
       TextInput({
-        label: configured ? 'Substituir token pessoal' : 'Token pessoal Todoist',
+        label: configured ? 'Substituir token' : 'Token de API do Todoist',
         placeholder: 'Cole o token somente aqui',
         value: tokenDraft,
         onChange(value) {
@@ -30,18 +59,24 @@ AppSettingsPage({
       }),
       Button({ label: 'Salvar token', onClick() {
         const token = tokenDraft.trim(); tokenDraft = ''; confirmRemove = false;
-        if (token) { notice = 'Token salvo. Sincronize no relógio.'; storage.setItem('pulso.token', token); }
-        else { notice = 'Cole um token antes de salvar.'; refresh(storage); }
-      } }),
-      Text({ paragraph: true }, 'O token é salvo no Settings Storage do Zepp. O aplicativo não o envia ao relógio nem o mostra após salvar.')
+        if (token) {
+          notice = 'Token salvo. Verificando a conexão…';
+          storage.setItem('pulso.token', token);
+          requestCheck(storage);
+        } else { notice = 'Cole um token antes de salvar.'; refresh(storage); }
+      } })
     );
+    if (configured) children.push(Button({ label: 'Verificar token', onClick() { notice = ''; confirmRemove = false; requestCheck(storage); } }));
+    children.push(Text({ paragraph: true }, 'O token fica só no celular, nas configurações do Zepp. O Pulso não o envia ao relógio nem o mostra depois de salvo.'));
     if (confirmRemove) {
       children.push(Text({ paragraph: true }, 'Remover o token? As tarefas e pendências no relógio continuam salvas.'));
       children.push(Button({ label: 'Confirmar remoção', onClick() {
-        confirmRemove = false; notice = 'Token removido. Os dados locais foram mantidos.'; storage.removeItem('pulso.token');
+        confirmRemove = false; notice = 'Token removido. Os dados locais foram mantidos.';
+        storage.removeItem('pulso.token');
+        storage.setItem(CONNECTION_KEY, JSON.stringify({ state: 'missing', checkedAt: new Date().toISOString() }));
       } }));
       children.push(Button({ label: 'Cancelar', onClick() { confirmRemove = false; notice = ''; refresh(storage); } }));
-    } else if (configured) children.push(Button({ label: 'Remover token', onClick() { confirmRemove = true; notice = ''; refresh(storage); } }));
+    } else if (configured) children.push(Button({ label: 'Apagar token', onClick() { confirmRemove = true; notice = ''; refresh(storage); } }));
     children.push(
       Text({ paragraph: true, bold: true }, 'Preferências do relógio'),
       Text({ paragraph: true }, 'As preferências chegam ao relógio na próxima sincronização.'),

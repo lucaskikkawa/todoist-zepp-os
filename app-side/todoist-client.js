@@ -38,8 +38,10 @@ export class TodoistClient {
   }
 
   /** Bind one synchronization session to one credential, even if Settings changes. */
-  createSession() {
+  createSession({ fresh = false } = {}) {
     const token = this.getToken();
+    // An explicit verification may clear the AUTH block of this credential; rate limits are kept.
+    if (fresh && typeof token === 'string' && this.gates.has(token)) this.gates.get(token).authBlocked = false;
     return new TodoistClient({ fetch: this.fetch, getToken: () => token, now: this.now, gates: this.gates });
   }
 

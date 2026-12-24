@@ -71,7 +71,7 @@ test('offline completion persists before return, deduplicates touches and surviv
   assert.equal(restarted.history().length, 1);
   const operation = restarted.pendingOperations()[0];
   assert.equal(operation.command.uuid, operation.uuid);
-  assert.equal(operation.command.args.date_completed, '2026-10-20T12:00:00.000Z');
+  assert.equal(operation.command.args.completed_at, '2026-10-20T12:00:00.000Z');
   assert.equal(restarted.history()[0].timezoneOffsetMinutes, 180);
 });
 
