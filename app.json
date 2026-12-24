@@ -5,8 +5,8 @@
     "appName": "Pulso",
     "appType": "app",
     "version": {
-      "code": 6,
-      "name": "0.6.0"
+      "code": 7,
+      "name": "0.7.0"
     },
     "icon": "icon.png",
     "vender": "Lucas Kikkawa",
@@ -30,7 +30,8 @@
             "page/tasks/index",
             "page/detail/index",
             "page/pending/index",
-            "page/history/index"
+            "page/history/index",
+            "page/about/index"
           ]
         },
         "app-side": {

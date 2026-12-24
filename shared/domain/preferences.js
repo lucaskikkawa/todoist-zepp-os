@@ -6,11 +6,11 @@ export const PREFERENCE_OPTIONS = {
   density: [['normal', 'Normal (4 por página)'], ['compacta', 'Compacta (5 por página)']],
   startView: [['inicio', 'Início'], ['hoje', 'Hoje'], ['ultima', 'Última visualização']]
 };
-export const PREFERENCE_DEFAULTS = { checkboxInList: false, theme: 'padrao', fontSize: 'medio', density: 'normal', startView: 'inicio', templates: [] };
+export const PREFERENCE_DEFAULTS = { checkboxInList: false, theme: 'padrao', fontSize: 'medio', density: 'normal', startView: 'inicio', templates: [], autoSync: true };
 export const TEMPLATE_LIMIT = 8;
 export const TEMPLATE_MAX_LENGTH = 60;
 // Settings Storage keys used by the Settings App and read by the Side Service.
-export const PREFERENCE_KEYS = { checkboxInList: 'pulso.prefs.checkbox', theme: 'pulso.prefs.theme', fontSize: 'pulso.prefs.fontSize', density: 'pulso.prefs.density', startView: 'pulso.prefs.start', templates: 'pulso.templates' };
+export const PREFERENCE_KEYS = { checkboxInList: 'pulso.prefs.checkbox', theme: 'pulso.prefs.theme', fontSize: 'pulso.prefs.fontSize', density: 'pulso.prefs.density', startView: 'pulso.prefs.start', templates: 'pulso.templates', autoSync: 'pulso.prefs.autoSync' };
 
 export function validChoice(name, value) { return PREFERENCE_OPTIONS[name].some(([id]) => id === value); }
 
@@ -35,6 +35,7 @@ export function sanitizePreferences(input, current = PREFERENCE_DEFAULTS) {
   const templates = sanitizeTemplates(input.templates);
   if (templates) next.templates = templates;
   if (typeof input.checkboxInList === 'boolean') next.checkboxInList = input.checkboxInList;
+  if (typeof input.autoSync === 'boolean') next.autoSync = input.autoSync;
   ['theme', 'fontSize', 'density', 'startView'].forEach((name) => { if (validChoice(name, input[name])) next[name] = input[name]; });
   // v0.2 sent only resumeLastView; it maps to the start view when no explicit start view is given.
   if (!validChoice('startView', input.startView) && typeof input.resumeLastView === 'boolean') {
@@ -47,6 +48,8 @@ export function sanitizePreferences(input, current = PREFERENCE_DEFAULTS) {
 export function preferencesFromSettings(settings) {
   const raw = {};
   raw.checkboxInList = settings.getItem(PREFERENCE_KEYS.checkboxInList) === 'true';
+  // On by default: only an explicit 'false' turns it off.
+  raw.autoSync = settings.getItem(PREFERENCE_KEYS.autoSync) !== 'false';
   ['theme', 'fontSize', 'density', 'startView'].forEach((name) => { const value = settings.getItem(PREFERENCE_KEYS[name]); if (value !== null && value !== undefined) raw[name] = value; });
   if (raw.startView === undefined && settings.getItem('pulso.prefs.resume') === 'true') raw.startView = 'ultima';
   try { raw.templates = JSON.parse(settings.getItem(PREFERENCE_KEYS.templates) || '[]'); } catch { raw.templates = []; }

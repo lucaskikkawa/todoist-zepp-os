@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0] - 2026-12-24
+
+### Sincronização ao abrir e manutenção
+
+- Sincronizar ao abrir (ligada por padrão, desligável no Zepp): uma tentativa por abertura quando o cache tem mais de 15 minutos. Sem celular, o Pulso segue com o cache e mostra um aviso curto.
+- Compactação do diário do relógio depois de cada sincronização verificada: só sai o que está confirmado ou resolvido, já refletido no cache, com mais de 30 dias e fora das 200 conclusões mais recentes. Nada pendente é removido.
+- O celular apaga registros resolvidos com mais de 90 dias (registros antigos ganham data antes), bem depois do prazo do relógio.
+- Nova tela Sobre e diagnóstico: versão, protocolo, schema, contagens, tamanho aproximado dos dados e última sincronização, sem títulos nem conta.
+
 ## [0.6.0] - 2026-12-24
 
 ### Tarefas rápidas

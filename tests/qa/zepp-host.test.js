@@ -109,6 +109,7 @@ await import('../../page/tasks/index.js');
 await import('../../page/detail/index.js');
 await import('../../page/pending/index.js');
 await import('../../page/history/index.js');
+await import('../../page/about/index.js');
 await import('../../setting/index.js');
 await import('../../app-side/index.js');
 
@@ -232,7 +233,9 @@ test('QA Zepp host mock: Settings expose the checkbox toggle and four appearance
   state.settings.clear();
   const storage = { getItem: (key) => state.settings.get(key) ?? null, setItem: (key,value) => state.settings.set(key,value), removeItem: (key) => state.settings.delete(key) };
   const nodes = (component) => state.settingsPage.build({ settingsStorage: storage }).children.filter((node) => node.component === component);
-  assert.deepEqual(nodes('Toggle').map((node) => node.props.value), [false]);
+  // Checkbox (off by default) and Sincronizar ao abrir (on by default).
+  assert.deepEqual(nodes('Toggle').map((node) => node.props.label), ['Caixa de seleção na lista', 'Sincronizar ao abrir']);
+  assert.deepEqual(nodes('Toggle').map((node) => node.props.value), [false, true]);
   assert.deepEqual(nodes('Select').map((node) => node.props.value), ['padrao', 'medio', 'normal', 'inicio']);
   nodes('Toggle')[0].props.onChange(true);
   nodes('Select')[3].props.onChange('ultima');
@@ -392,6 +395,37 @@ test('QA Zepp host mock: v0.6 quick task from a template, marked as local and no
   assert.equal(findButton('Concluir'), undefined);
   assert.equal(findButton('Reagendar'), undefined);
   store.setPreferences({ checkboxInList: false });
+});
+
+test('QA Zepp host mock: v0.7 sync on open runs once per launch when the cache is old, and About shows numbers only', async () => {
+  state.files.clear(); state.widgets.length = 0; state.app.onCreate();
+  const store = state.app.globalData.store;
+  store.beginGeneration({ id: 'g7', accountId: 'a', blockCount: 1, count: 1, syncedAt: '2026-10-20T00:00:00.000Z' });
+  store.stageBlock('g7', 0, [{ id: 'x', title: 'Título privado', projectId: 'p', priority: 1, due: null, revision: 'r' }]); store.activateGeneration('g7');
+  const [page] = state.pages;
+  const calls = [];
+  page.request = (message) => { calls.push(message.method); return Promise.resolve({ error: 'NETWORK' }); };
+  state.app.globalData.autoSyncTried = false;
+  page.onInit(); page.build();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, ['pulso.identify']);
+  assert.ok(shown('Sincronização ao abrir não concluída. Usando o cache offline.'));
+  page.onInit(); page.build();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls.length, 1, 'only once per launch');
+  store.setPreferences({ autoSync: false });
+  state.app.globalData.autoSyncTried = false;
+  page.onInit(); page.build();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls.length, 1, 'off in Settings means no attempt');
+  store.setPreferences({ autoSync: true });
+  delete page.request;
+  findButton('Sobre e diagnóstico').props.click_func();
+  assert.equal(state.routes.at(-1).url, 'page/about/index');
+  const about = state.pages[4];
+  state.widgets.length = 0; about.onInit(); about.build();
+  assert.ok(shown('Cache: 1 tarefas') && shown('Protocolo relógio ↔ celular: 2'));
+  assert.equal(shown('Título privado'), false);
 });
 
 test('QA Zepp host mock: detail of a parent shows children and blocks completion', async () => {

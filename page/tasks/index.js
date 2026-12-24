@@ -9,9 +9,10 @@ const groups = [['overdue', 'Atrasadas'], ['today', 'Hoje'], ['upcoming', 'Próx
 // Four rows (five when compact) keep the list and its page controls on one 450 px screen.
 const blankView = { mode: 'home', group: null, projectId: null, label: null, filterName: null, offset: 0 };
 const listModes = ['group', 'project', 'label'];
+const AUTO_SYNC_AFTER_MS = 15 * 60000;
 Page(BasePage({
   onInit() { this.view = { ...blankView }; this.confirmId = null; this.creating = null; this.notice = null; this.widgets = []; this.destroyed = false; this.restored = false; },
-  build() { this.restore(); this.draw(); },
+  build() { this.restore(); this.draw(); this.autoSync(); },
   onResume() { if (this.widgets && !this.destroyed) this.draw(); },
   onDestroy() { this.destroyed = true; },
   // The start view comes from Settings: home, Today, or the device-local copy of the last view.
@@ -121,6 +122,7 @@ Page(BasePage({
       if (meta.generation && !meta.readOnly) y = button(this, '+ Nova tarefa', y, () => { this.creating = { step: 'template' }; this.notice = null; this.draw(); });
       y = button(this, `Pendências (${meta.readOnly ? '?' : store.pendingOperations().length})`, y, () => push({ url: 'page/pending/index' }));
       y = button(this, 'Histórico local', y, () => push({ url: 'page/history/index' }));
+      y = button(this, 'Sobre e diagnóstico', y, () => push({ url: 'page/about/index' }));
     }
     const state = describeState({ meta, operations: store.pendingOperations(), nowMs: Date.now(), offsetMinutes: clock.timezoneOffsetMinutes });
     y = text(this, state.lines.join('\n'), y, { color: toneColors[state.tone], text_size: 18 });
@@ -191,13 +193,27 @@ Page(BasePage({
     this.notice = outcome.ok ? 'Conclusão salva no relógio. Acompanhe o envio em Histórico local.' : outcome.message;
     this.draw();
   },
-  sync() {
+  // Once per app launch, when enabled and the cache is older than 15 minutes; offline stays quiet.
+  autoSync() {
+    const data = appData(); const store = data.store;
+    if (!store || data.autoSyncTried || data.syncBusy) return;
+    data.autoSyncTried = true;
+    try {
+      const meta = store.metadata();
+      if (meta.readOnly || !store.preferences().autoSync) return;
+      const age = meta.lastSync ? Date.parse(watchContext().completedAt) - Date.parse(meta.lastSync) : Infinity;
+      if (age < AUTO_SYNC_AFTER_MS) return;
+    } catch { return; }
+    this.sync({ automatic: true });
+  },
+  sync({ automatic = false } = {}) {
     const data = appData(); if (data.syncBusy || !data.store || data.store.metadata().readOnly) return;
     data.syncBusy = true; this.notice = null;
     synchronizeDevice(data.store, (message) => this.request(message), (message) => {
       data.syncMessage = message; this.draw();
-    }).then(() => { this.notice = 'Sincronização completa. Cache disponível offline.'; }).catch((error) => {
-      this.notice = errorMessage(error);
-    }).then(() => { data.syncBusy = false; data.syncMessage = ''; this.draw(); });
+    }).then(() => { this.notice = automatic ? 'Sincronizado ao abrir.' : 'Sincronização completa. Cache disponível offline.'; }).catch((error) => {
+      // An automatic attempt without the phone is normal: say so briefly and keep the cache.
+      this.notice = automatic ? `Sincronização ao abrir não concluída. Usando o cache offline. ${errorMessage(error)}` : errorMessage(error);
+    }).then(() => { data.syncBusy = false; data.syncMessage = ''; if (!this.destroyed) this.draw(); });
   }
 }));

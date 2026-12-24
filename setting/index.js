@@ -118,6 +118,12 @@ AppSettingsPage({
         onChange(value) { storage.setItem('pulso.prefs.checkbox', value ? 'true' : 'false'); }
       }),
       Text({ paragraph: true }, 'Desativada por padrão, para evitar toques acidentais. Ativada, cada tarefa ganha uma caixa [ ] que pede confirmação antes de concluir. Tarefas com subtarefas pendentes ficam bloqueadas e recorrentes continuam só no histórico local.'),
+      Toggle({
+        label: 'Sincronizar ao abrir',
+        value: storage.getItem(PREFERENCE_KEYS.autoSync) !== 'false',
+        onChange(value) { storage.setItem(PREFERENCE_KEYS.autoSync, value ? 'true' : 'false'); }
+      }),
+      Text({ paragraph: true }, 'Ligada por padrão: ao abrir o Pulso, se a última sincronização tiver mais de 15 minutos, ele tenta sincronizar. Sem celular por perto, segue offline com o cache.'),
       Text({ paragraph: true, bold: true }, 'Aparência e início'),
       ...PREFERENCE_FIELDS.map(([name, label]) => Select({
         label,

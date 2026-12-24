@@ -59,6 +59,7 @@ export function createBridge({ coordinator, store, settings, now = () => Date.no
           if (!snapshot || params.id !== snapshot.id || params.accountId !== snapshot.accountId) throw new Error('SNAPSHOT_EXPIRED');
           saveStatus(`Sincronização completa: ${snapshot.count} tarefas. ${snapshot.syncedAt}`);
           snapshot = null;
+          try { if (coordinator.prune) coordinator.prune(); } catch { /* Housekeeping never fails a sync. */ }
           return { ok: true };
         }
         throw new Error('UNKNOWN_METHOD');

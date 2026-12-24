@@ -100,6 +100,7 @@ export class SyncCoordinator {
         }
         const finish = (result) => {
           record.result = result;
+          record.updatedAt = this.now();
           this.store.put(record);
           results.push(resultOf(record));
           if (result.state !== 'confirmed') blockedTasks.add(op.taskId);
@@ -164,6 +165,19 @@ export class SyncCoordinator {
     } finally { this.busy = false; }
   }
 
+  /**
+   * Phone records outlive Todoist's UUID memory only as long as needed: settled ones older than
+   * `keepDays` go. The window is far longer than the watch's own, so a watch that missed an ACK
+   * still finds its stored result. Records from older versions get a timestamp first.
+   */
+  prune({ keepDays = 90 } = {}) {
+    const now = this.now();
+    if (this.store.list().some((record) => !Number.isFinite(record.updatedAt))) {
+      this.store.list().filter((record) => !Number.isFinite(record.updatedAt)).forEach((record) => this.store.put({ ...record, updatedAt: now }));
+    }
+    return this.store.prune((record) => ['confirmed', 'resolved'].includes(record.result.state) && now - record.updatedAt > keepDays * 86400000);
+  }
+
   async pullTasks(accountId) {
     const session = await this.session(accountId);
     const projects = {};
@@ -179,6 +193,7 @@ export class SyncCoordinator {
       throw new TodoistError('UNRESOLVABLE_OPERATION');
     }
     record.result = { state: 'resolved', code: 'KEPT_LOCAL_USE_REMOTE' };
+    record.updatedAt = this.now();
     this.store.put(record);
     return resultOf(record);
   }

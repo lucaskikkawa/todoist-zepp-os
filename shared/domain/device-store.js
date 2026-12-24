@@ -138,7 +138,9 @@ export class DeviceStore {
       const operation = this.journal.state.operations.find((op) => op.uuid === event.operationUuid);
       if (operation && operation.state === 'confirmed' && !activeIds.has(event.taskId)) absent.add(event.id);
     });
-    next.observedAbsent = Array.from(absent);
+    // Evidence is kept only for completions still in the journal; compacted ones need none.
+    const known = new Set(this.journal.state.completions.map((event) => event.id));
+    next.observedAbsent = Array.from(absent).filter((id) => known.has(id));
     delete next.blockCount;
     next.sequence = (this.manifest ? this.manifest.sequence : 0) + 1;
     if (!this.journal.state.accountId) this.journal.commit((state) => { state.accountId = next.accountId; });
@@ -384,6 +386,45 @@ export class DeviceStore {
     };
     this.journal.commit((state) => { state.operations.push(operation); });
     return clone(operation);
+  }
+  /**
+   * Housekeeping after a verified sync. Never touches anything open: only operations that are
+   * confirmed or resolved, already reflected in the cache, older than `keepDays`, and beyond the
+   * newest `keepCount` history entries are removed, together with their completion events.
+   */
+  compact({ keepDays = 30, keepCount = 200 } = {}) {
+    if (this.readOnly) return 0;
+    const cutoff = this.now().getTime() - keepDays * 86400000;
+    const state = this.journal.state;
+    const recent = new Set((keepCount > 0 ? state.completions.slice(-keepCount) : []).map((event) => event.id));
+    const removable = (op) => {
+      if (!['confirmed', 'resolved'].includes(op.state)) return false;
+      if (op.state === 'confirmed' && !this.reflected(op)) return false;
+      const event = op.completionId ? state.completions.find((item) => item.id === op.completionId) : null;
+      if (event && recent.has(event.id)) return false;
+      const when = Date.parse(event ? event.completedAt : op.createdAt);
+      return Number.isFinite(when) && when < cutoff;
+    };
+    const drop = new Set(state.operations.filter(removable).map((op) => op.uuid));
+    if (!drop.size) return 0;
+    this.journal.commit((next) => {
+      next.operations = next.operations.filter((op) => !drop.has(op.uuid));
+      next.completions = next.completions.filter((event) => !drop.has(event.operationUuid));
+    });
+    return drop.size;
+  }
+  /** Numbers for the About screen; no titles, no account id. */
+  diagnostics() {
+    const files = ['tasks-a.json', 'tasks-b.json', 'queue-a.json', 'queue-b.json', 'prefs.json']
+      .concat(this.manifest ? this.manifest.blocks.map((block) => block.name) : []);
+    let size = 0;
+    files.forEach((name) => { try { const raw = this.fs.read(name); if (typeof raw === 'string') size += raw.length; } catch { /* Unreadable files are reported elsewhere. */ } });
+    const ops = this.journal.state.operations;
+    return {
+      ...this.metadata(), accountId: undefined,
+      operations: ops.length, open: ops.filter((op) => !['confirmed', 'resolved'].includes(op.state)).length,
+      completions: this.journal.state.completions.length, approxKb: Math.ceil(size / 1024)
+    };
   }
   pendingOperations() { return clone(this.journal.state.operations.filter((operation) => !['confirmed', 'resolved'].includes(operation.state))); }
   history({ offset = 0, limit = 50 } = {}) {

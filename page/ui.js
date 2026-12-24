@@ -3,7 +3,7 @@ import { back } from '@zos/router';
 import { priorityInfo } from '../shared/domain/tasks.js';
 import { shortDate } from '../shared/domain/schedule.js';
 export { shortDate };
-export const APP_VERSION = '0.6.0';
+export const APP_VERSION = '0.7.0';
 // Themes change panels, accent and text; the background stays the system black of the watch.
 const THEMES = {
   padrao: { panel: 0x1c2935, press: 0x355144, green: 0x59e0a4, ink: 0xf3f6f8, muted: 0xadb9c5, orange: 0xffc36b },

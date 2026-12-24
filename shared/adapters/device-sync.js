@@ -45,6 +45,8 @@ export function synchronizeDevice(store, request, onProgress = () => {}) {
       const result = store.activateGeneration(manifest.id);
       // Preferences are optional; a failure here must never undo a verified generation.
       try { store.setPreferences(manifest.preferences); } catch { /* Defaults stay in effect. */ }
+      // Housekeeping is best effort and only ever removes settled, already reflected history.
+      try { store.compact(); } catch { /* The journal stays as it was. */ }
       // A lost phone ACK must never roll back a verified local generation.
       return call('pulso.installed', { accountId, id: manifest.id }).catch(() => null).then(() => result);
     });

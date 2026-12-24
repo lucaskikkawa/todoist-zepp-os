@@ -3,7 +3,7 @@ import { createDeviceStore } from './shared/domain/device-store.js';
 import { zeppFs } from './shared/adapters/zepp-fs.js';
 import { watchContext } from './shared/adapters/watch-clock.js';
 App(BaseApp({
-  globalData: { store: null, storageError: null, syncBusy: false, syncMessage: 'Offline' },
+  globalData: { store: null, storageError: null, syncBusy: false, syncMessage: 'Offline', autoSyncTried: false },
   onCreate() {
     try { this.globalData.store = createDeviceStore(zeppFs, { now: () => new Date(watchContext().completedAt) }); }
     catch (error) {

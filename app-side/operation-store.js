@@ -55,4 +55,22 @@ export class OperationStore {
   }
 
   list() { return copy(this.data.records); }
+
+  /** Remove settled records in one verified write; returns how many were removed. */
+  prune(remove) {
+    const kept = this.data.records.filter((record) => !remove(copy(record)));
+    const removed = this.data.records.length - kept.length;
+    if (!removed) return 0;
+    const next = { ...copy(this.data), records: kept, sequence: this.data.sequence + 1 };
+    const body = JSON.stringify(next);
+    const raw = JSON.stringify({ body, checksum: checksum(body) });
+    for (const slot of [next.sequence % 2, 1 - (next.sequence % 2)]) {
+      const key = `${this.prefix}.${slot}`;
+      this.storage.setItem(key, raw);
+      const persisted = decode(this.storage.getItem(key));
+      if (!persisted || persisted.sequence !== next.sequence || JSON.stringify(persisted) !== body) throw new Error('SIDE_STORE_WRITE');
+      this.data = next;
+    }
+    return removed;
+  }
 }
