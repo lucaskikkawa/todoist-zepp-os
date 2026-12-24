@@ -37,6 +37,7 @@ Page(BasePage({
     // "Voltar" sits above and the destructive action is separated by a wider gap.
     y = button(this, 'Voltar', y, () => back());
     if (store.metadata().readOnly) y = text(this, 'Somente consulta. Recupere a fila antes de concluir.', y, { color: colors.orange, text_size: 22 }) + 10;
+    else if (task.local) y = text(this, task.localState === 'conflict' ? 'O Todoist recusou esta tarefa. Resolva nas configurações do Pulso no Zepp.' : 'Criada no relógio. Sincronize para enviar ao Todoist; depois disso você pode concluir ou reagendar.', y, { color: colors.orange, text_size: 21 }) + 10;
     else if (children.length) y = text(this, `Tarefa pai com ${children.length} subtarefa(s) pendente(s). Conclua as subtarefas primeiro.`, y, { color: colors.orange, text_size: 22 }) + 10;
     else y = button(this, recurring ? 'Concluir só no relógio' : 'Concluir', y + 20, () => this.complete(store), { normal_color: 0x16553b, press_color: 0x287955 });
     const readOnly = store.metadata().readOnly;
@@ -50,7 +51,7 @@ Page(BasePage({
     y = text(this, task.labels.length ? `Etiquetas: ${task.labels.map((label) => `@${label}`).join(' ')}` : 'Sem etiquetas', y, { text_size: 21, color: colors.muted }) + 8;
     y = text(this, task.due ? `Vence: ${formatDue(task.due, watchContext().timezoneOffsetMinutes)}` : 'Sem data', y, { text_size: 22 }) + 8;
     if (store.activeEdits(task.id, 'reschedule').some((op) => op.state !== 'confirmed')) y = text(this, 'Nova data salva no relógio, ainda não enviada ao Todoist.', y, { text_size: 20, color: colors.muted }) + 6;
-    if (!readOnly && blocked && blocked !== 'TASK_NOT_FOUND') y = text(this, errorMessage({ code: blocked }), y, { text_size: 20, color: colors.muted }) + 6;
+    if (!readOnly && blocked && !['TASK_NOT_FOUND', 'LOCAL_TASK_NOT_SYNCED'].includes(blocked)) y = text(this, errorMessage({ code: blocked }), y, { text_size: 20, color: colors.muted }) + 6;
     if (task.parentId) y = button(this, parent ? `Subtarefa de: ${short(parent.title, 16)}` : 'Subtarefa (pai fora do cache)', y, () => { if (parent) push({ url: 'page/detail/index', params: { id: parent.id } }); }, { text_size: 20 });
     if (children.length) {
       y = text(this, `Subtarefas pendentes (${children.length}):`, y, { text_size: 21, color: colors.muted }) + 2;

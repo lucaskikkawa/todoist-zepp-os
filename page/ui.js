@@ -3,7 +3,7 @@ import { back } from '@zos/router';
 import { priorityInfo } from '../shared/domain/tasks.js';
 import { shortDate } from '../shared/domain/schedule.js';
 export { shortDate };
-export const APP_VERSION = '0.5.0';
+export const APP_VERSION = '0.6.0';
 // Themes change panels, accent and text; the background stays the system black of the watch.
 const THEMES = {
   padrao: { panel: 0x1c2935, press: 0x355144, green: 0x59e0a4, ink: 0xf3f6f8, muted: 0xadb9c5, orange: 0xffc36b },
@@ -87,7 +87,9 @@ const messages = {
   RESCHEDULE_FIXED_TIME: 'Horário com fuso fixo: reagende no app do Todoist para não mudar a hora.',
   RESCHEDULE_UNKNOWN_DATE: 'Formato de data desconhecido: reagende no app do Todoist.',
   LOCAL_TASK_NOT_SYNCED: 'Tarefa criada no relógio: sincronize antes de alterar.',
-  INVALID_DATE: 'Data inválida. Nada foi alterado.'
+  INVALID_DATE: 'Data inválida. Nada foi alterado.',
+  INVALID_CONTENT: 'Título vazio ou longo demais. Nada foi criado.',
+  ACCOUNT_UNBOUND: 'Sincronize uma vez antes de criar ou alterar tarefas.'
 };
 const offlineMessage = 'Sem conexão com o Zepp ou a internet. Os dados locais continuam disponíveis. Tente sincronizar depois.';
 const genericMessage = 'Erro inesperado. Tente de novo. Os dados locais continuam salvos.';

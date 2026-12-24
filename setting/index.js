@@ -1,9 +1,11 @@
-import { PREFERENCE_DEFAULTS, PREFERENCE_KEYS, PREFERENCE_OPTIONS, validChoice } from '../shared/domain/preferences.js';
+import { PREFERENCE_DEFAULTS, PREFERENCE_KEYS, PREFERENCE_OPTIONS, TEMPLATE_LIMIT, sanitizeTemplates, validChoice } from '../shared/domain/preferences.js';
 // Draft credentials stay only in memory until the explicit save action.
 let tokenDraft = "";
 // Screen-only feedback; never contains the token.
 let notice = '';
 let confirmRemove = false;
+let templateDraft = '';
+function readTemplates(storage) { try { return sanitizeTemplates(JSON.parse(storage.getItem(PREFERENCE_KEYS.templates) || '[]')) || []; } catch { return []; } }
 // Settings rebuild on storage changes; this key carries no data, it only forces a redraw.
 function refresh(storage) { storage.setItem('pulso.settingsRefresh', String(Date.now())); }
 // Mirrors app-side/connection.js; the Settings App only reads the stored state.
@@ -34,6 +36,27 @@ function currentChoice(storage, name) {
   if (validChoice(name, value)) return value;
   if (name === 'startView' && storage.getItem('pulso.prefs.resume') === 'true') return 'ultima';
   return PREFERENCE_DEFAULTS[name];
+}
+function templateSection(storage) {
+  const templates = readTemplates(storage);
+  const nodes = [
+    Text({ paragraph: true, bold: true }, `Tarefas rápidas (${templates.length}/${TEMPLATE_LIMIT})`),
+    Text({ paragraph: true }, 'Modelos que você cria no relógio, mesmo offline, em Nova tarefa. A tarefa vai para a Entrada do Todoist na próxima sincronização.')
+  ];
+  if (templates.length < TEMPLATE_LIMIT) {
+    nodes.push(TextInput({ label: 'Novo modelo', placeholder: 'Ex.: Comprar pão', value: templateDraft, onChange(value) { templateDraft = typeof value === 'string' ? value : ''; } }));
+    nodes.push(Button({ label: 'Adicionar modelo', onClick() {
+      const next = sanitizeTemplates(readTemplates(storage).concat([templateDraft])) || [];
+      templateDraft = '';
+      storage.setItem(PREFERENCE_KEYS.templates, JSON.stringify(next));
+    } }));
+  }
+  templates.forEach((template, index) => {
+    nodes.push(Button({ label: `Remover: ${template}`, onClick() {
+      storage.setItem(PREFERENCE_KEYS.templates, JSON.stringify(readTemplates(storage).filter((_, position) => position !== index)));
+    } }));
+  });
+  return nodes;
 }
 function requestCheck(storage) {
   storage.setItem(CONNECTION_KEY, JSON.stringify({ state: 'checking', checkedAt: new Date().toISOString() }));
@@ -103,6 +126,7 @@ AppSettingsPage({
         onChange(value) { if (validChoice(name, value)) storage.setItem(PREFERENCE_KEYS[name], value); }
       })),
       Text({ paragraph: true }, 'Tela inicial: Início mostra os grupos; Hoje abre direto nas tarefas de hoje; Última visualização reabre o grupo, projeto ou etiqueta que você estava vendo.'),
+      ...templateSection(storage),
       Text({ paragraph: true, bold: true }, 'Conexão e sincronização'),
       Text({ paragraph: true }, storage.getItem('pulso.status') || 'Aguardando a primeira sincronização.'),
       Text({ paragraph: true, bold: true }, pendingUnreadable ? 'Pendências para revisão' : `Pendências para revisão (${pending.length})`)

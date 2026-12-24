@@ -156,9 +156,14 @@ export class DeviceStore {
     return this.metadata();
   }
   forEachTask(callback) {
-    if (!this.manifest) return;
     // Schema 1 tasks (v0.1.0) gain their new fields here, without rewriting the committed files.
-    this.manifest.blocks.forEach((block) => this.readBlock(block).forEach((task) => callback(normalizeTask(task))));
+    if (this.manifest) this.manifest.blocks.forEach((block) => this.readBlock(block).forEach((task) => callback(normalizeTask(task))));
+    // Tasks created on the watch are listed until a newer generation brings the server copy.
+    this.localTasks().forEach((task) => callback(task));
+  }
+  localTasks() {
+    return this.journal.state.operations.filter((op) => op.kind === 'create' && op.localTask && op.state !== 'resolved' && !this.reflected(op))
+      .map((op) => ({ ...normalizeTask(op.localTask), projectName: op.localTask.projectName, local: true, localState: op.state }));
   }
   rawTask(id) {
     let found = null;
@@ -290,6 +295,7 @@ export class DeviceStore {
       if (previous) return clone(previous);
       fail('TASK_NOT_FOUND');
     }
+    if (task.local) fail('LOCAL_TASK_NOT_SYNCED');
     let hasChildren = false;
     this.forEachTask((child) => { if (child.parentId === task.id && this.effectiveTask(child)) hasChildren = true; });
     if (hasChildren) fail('HAS_ACTIVE_SUBTASKS');
@@ -352,6 +358,29 @@ export class DeviceStore {
       baseTask: predecessor ? { ...original, due: clone(task.due) } : original,
       createdAt: new Date(context.completedAt || this.now().toISOString()).toISOString(),
       state: 'pending', ...(predecessor ? { after: predecessor.uuid } : {})
+    };
+    this.journal.commit((state) => { state.operations.push(operation); });
+    return clone(operation);
+  }
+  /** Quick task from a template: a durable item_add with temp_id, listed at once and sent on the next sync. */
+  createTask(content, { date = null } = {}, context = {}) {
+    this.assertWritable();
+    const title = typeof content === 'string' ? content.replace(/\s+/g, ' ').trim() : '';
+    if (!title || title.length > 500) fail('INVALID_CONTENT');
+    if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) fail('INVALID_DATE');
+    if (!this.metadata().accountId) fail('ACCOUNT_UNBOUND');
+    const uuid = this.uuid(); const key = this.uuid();
+    if (typeof uuid !== 'string' || !uuid || typeof key !== 'string' || !key || uuid === key) fail('INVALID_UUID');
+    const existingIds = new Set(this.journal.state.completions.map((event) => event.id).concat(this.journal.state.operations.map((operation) => operation.uuid)));
+    if (existingIds.has(uuid)) fail('UUID_COLLISION');
+    const localId = `local-${key}`;
+    const due = date ? { date, is_recurring: false, string: null, timezone: null } : null;
+    const localTask = { id: localId, title, projectId: '', projectName: 'Entrada (a enviar)', parentId: null, labels: [], priority: 1, due, revision: null };
+    const operation = {
+      uuid, kind: 'create', taskId: localId, accountId: this.metadata().accountId,
+      // No project_id: Todoist puts the task in the Inbox.
+      command: { type: 'item_add', uuid, temp_id: localId, args: { content: title, ...(date ? { due: { date } } : {}) } },
+      localTask, baseTask: localTask, createdAt: new Date(context.completedAt || this.now().toISOString()).toISOString(), state: 'pending'
     };
     this.journal.commit((state) => { state.operations.push(operation); });
     return clone(operation);

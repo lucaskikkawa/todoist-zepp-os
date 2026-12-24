@@ -365,6 +365,35 @@ test('QA Zepp host mock: v0.5 reschedule from the detail page, shown at once and
   assert.ok(shown('reagende no app do Todoist'));
 });
 
+test('QA Zepp host mock: v0.6 quick task from a template, marked as local and not completable before sync', () => {
+  state.files.clear(); state.widgets.length = 0; state.app.onCreate();
+  const store = state.app.globalData.store;
+  store.beginGeneration({ id: 'g6', accountId: 'a', blockCount: 1, count: 1 });
+  store.stageBlock('g6', 0, [{ id: 'x', title: 'Existente', projectId: 'p', priority: 1, due: null, revision: 'r' }]); store.activateGeneration('g6');
+  const [page, detail] = state.pages;
+  page.onInit(); page.build();
+  findButton('+ Nova tarefa').props.click_func();
+  assert.ok(shown('Nenhum modelo ainda'));
+  findButton('Cancelar').props.click_func();
+  store.setPreferences({ templates: ['Comprar pão'], checkboxInList: true });
+  state.widgets.length = 0; page.onInit(); page.build();
+  findButton('+ Nova tarefa').props.click_func();
+  findButton('Comprar pão').props.click_func();
+  findButton('Hoje • 20/10').props.click_func();
+  assert.ok(shown('Tarefa criada no relógio'));
+  assert.ok(findButton('Hoje (1)'));
+  findButton('Hoje').props.click_func();
+  assert.ok(findButton('+ Comprar pão'));
+  findButton('[!]').props.click_func();
+  assert.ok(shown('sincronize antes de concluir'));
+  const local = store.listTasks({}).tasks.find((task) => task.local);
+  state.widgets.length = 0; detail.onInit({ id: local.id }); detail.build();
+  assert.ok(shown('Criada no relógio') && shown('Entrada (a enviar)'));
+  assert.equal(findButton('Concluir'), undefined);
+  assert.equal(findButton('Reagendar'), undefined);
+  store.setPreferences({ checkboxInList: false });
+});
+
 test('QA Zepp host mock: detail of a parent shows children and blocks completion', async () => {
   state.files.clear(); state.widgets.length = 0; state.app.onCreate();
   const store = state.app.globalData.store;

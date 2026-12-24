@@ -3,13 +3,14 @@ import { push } from '@zos/router';
 import { synchronizeDevice } from '../../shared/adapters/device-sync.js';
 import { watchContext } from '../../shared/adapters/watch-clock.js';
 import { describeState } from '../../shared/domain/status.js';
-import { appData, button, colors, completeWithReadback, errorMessage, footer, header, listLayout, priorityInfo, short, storageReady, text, toneColors } from '../ui.js';
+import { appData, button, colors, completeWithReadback, errorMessage, footer, header, listLayout, priorityInfo, short, shortDate, storageReady, text, toneColors } from '../ui.js';
+import { addDays } from '../../shared/domain/schedule.js';
 const groups = [['overdue', 'Atrasadas'], ['today', 'Hoje'], ['upcoming', 'Próximas'], ['no_date', 'Sem data']];
 // Four rows (five when compact) keep the list and its page controls on one 450 px screen.
 const blankView = { mode: 'home', group: null, projectId: null, label: null, filterName: null, offset: 0 };
 const listModes = ['group', 'project', 'label'];
 Page(BasePage({
-  onInit() { this.view = { ...blankView }; this.confirmId = null; this.notice = null; this.widgets = []; this.destroyed = false; this.restored = false; },
+  onInit() { this.view = { ...blankView }; this.confirmId = null; this.creating = null; this.notice = null; this.widgets = []; this.destroyed = false; this.restored = false; },
   build() { this.restore(); this.draw(); },
   onResume() { if (this.widgets && !this.destroyed) this.draw(); },
   onDestroy() { this.destroyed = true; },
@@ -46,6 +47,7 @@ Page(BasePage({
     if (this.destroyed) return;
     const store = storageReady(this); if (!store) return;
     if (this.confirmId) { this.drawConfirm(store); return; }
+    if (this.creating) { this.drawCreate(store); return; }
     const data = appData(); const meta = store.metadata(); const clock = watchContext();
     const view = this.view;
     if (view.mode === 'group' && !groups.some(([id]) => id === view.group)) this.view = { ...blankView };
@@ -116,6 +118,7 @@ Page(BasePage({
         y = button(this, 'Por projeto', y, () => this.go({ mode: 'projects' }));
         y = button(this, 'Por etiqueta', y, () => this.go({ mode: 'labels' }));
       }
+      if (meta.generation && !meta.readOnly) y = button(this, '+ Nova tarefa', y, () => { this.creating = { step: 'template' }; this.notice = null; this.draw(); });
       y = button(this, `Pendências (${meta.readOnly ? '?' : store.pendingOperations().length})`, y, () => push({ url: 'page/pending/index' }));
       y = button(this, 'Histórico local', y, () => push({ url: 'page/history/index' }));
     }
@@ -126,13 +129,14 @@ Page(BasePage({
   // One list row: optional checkbox, colored priority chip with text, then the title with relation markers.
   row(task, y, withCheckbox) {
     const info = priorityInfo(task.priority);
-    const marks = `${task.parentId ? '> ' : ''}${task.childCount ? `[${task.childCount}] ` : ''}`;
+    const marks = `${task.local ? '+ ' : ''}${task.parentId ? '> ' : ''}${task.childCount ? `[${task.childCount}] ` : ''}`;
     const open = () => push({ url: 'page/detail/index', params: { id: task.id } });
     let x = 28;
     if (withCheckbox) {
-      // A parent with pending children cannot be completed; the box explains instead of acting.
-      const blocked = task.childCount > 0;
+      // A parent with pending children, or a task not yet on the server, cannot be completed; the box explains.
+      const blocked = task.childCount > 0 || task.local;
       button(this, blocked ? '[!]' : '[ ]', y, () => {
+        if (task.local) { this.notice = 'Tarefa criada no relógio: sincronize antes de concluir.'; this.draw(); return; }
         if (blocked) { this.notice = `Conclua as ${task.childCount} subtarefas primeiro.`; this.draw(); return; }
         this.confirmId = task.id; this.notice = null; this.draw();
       }, { x, w: 56, h: this.rowH, text_size: 22, ...(blocked ? { color: colors.muted } : { color: colors.green }) });
@@ -141,6 +145,33 @@ Page(BasePage({
     button(this, info.label, y, open, { x, w: 56, h: this.rowH, text_size: 20, color: colors.bg, normal_color: info.color, press_color: info.color });
     x += 60;
     return button(this, short(`${marks}${task.title}`, withCheckbox ? 18 : 24), y, open, { x, w: 390 - 28 - x, h: this.rowH, text_size: 20 });
+  },
+  // Two steps, both on one screen: pick a template, then pick no date, today or tomorrow.
+  drawCreate(store) {
+    const templates = store.preferences().templates;
+    const today = watchContext().localDate;
+    let y = header(this, 'Nova tarefa', this.creating.step === 'date' ? short(this.creating.title, 28) : 'Escolha um modelo');
+    y = button(this, 'Cancelar', y, () => { this.creating = null; this.draw(); });
+    if (this.creating.step === 'template') {
+      if (!templates.length) y = text(this, 'Nenhum modelo ainda. Cadastre em Tarefas rápidas, nas configurações do Pulso no Zepp, e sincronize.', y, { text_size: 22 });
+      templates.forEach((title) => { y = button(this, short(title, 26), y, () => { this.creating = { step: 'date', title }; this.draw(); }, { text_size: 21 }); });
+    } else {
+      [['Sem data', null], [`Hoje • ${shortDate(today)}`, today], [`Amanhã • ${shortDate(addDays(today, 1))}`, addDays(today, 1)]].forEach(([label, date]) => {
+        y = button(this, label, y, () => this.create(store, this.creating.title, date));
+      });
+    }
+    footer(this, y);
+  },
+  create(store, title, date) {
+    this.creating = null;
+    try {
+      const operation = store.createTask(title, { date }, watchContext());
+      // Success is shown only after the queued operation is read back.
+      this.notice = store.pendingOperations().some((op) => op.uuid === operation.uuid)
+        ? 'Tarefa criada no relógio. Vai para a Entrada do Todoist na próxima sincronização.'
+        : 'Criação não confirmada. Confira Pendências antes de tentar de novo.';
+    } catch (error) { this.notice = errorMessage(error); }
+    this.draw();
   },
   drawConfirm(store) {
     const task = store.getTask(this.confirmId);

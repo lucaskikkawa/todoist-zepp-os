@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.0] - 2026-12-24
+
+### Tarefas rápidas
+
+- Configurações no Zepp ganham Tarefas rápidas: até 8 modelos de até 60 caracteres.
+- No relógio, + Nova tarefa → modelo → Sem data, Hoje ou Amanhã. A tarefa é criada offline e marcada com "+".
+- Cada criação vira `item_add` com UUID e `temp_id`, sem projeto (vai para a Entrada do Todoist). Uma resposta perdida é reenviada com o mesmo UUID, sem duplicar a tarefa.
+- Tarefa criada no relógio só pode ser concluída ou reagendada depois de sincronizar; se o Todoist recusar, aparece como conflito e pode ser resolvida no Zepp.
+
 ## [0.5.0] - 2026-12-24
 
 ### Reagendar offline

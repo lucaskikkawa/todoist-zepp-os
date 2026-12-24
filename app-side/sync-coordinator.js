@@ -20,6 +20,14 @@ function validReschedule(c) {
     Object.keys(c.args.due).join(',') === 'date' && LOCAL_DUE.test(c.args.due.date);
 }
 
+const LOCAL_ID = /^local-[a-zA-Z0-9-]{8,80}$/;
+function validCreate(c, op) {
+  const keys = Object.keys(c.args).sort().join(',');
+  return LOCAL_ID.test(op.taskId) && c.temp_id === op.taskId && (keys === 'content' || keys === 'content,due') &&
+    typeof c.args.content === 'string' && c.args.content.trim() && c.args.content.length <= 500 &&
+    (!c.args.due || (Object.keys(c.args.due).join(',') === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(c.args.due.date)));
+}
+
 function validateOperation(op, accountId) {
   if (!op || typeof op.uuid !== 'string' || !UUID.test(op.uuid) ||
       op.accountId !== accountId || typeof op.taskId !== 'string' || !op.baseTask || op.baseTask.id !== op.taskId ||
@@ -27,7 +35,8 @@ function validateOperation(op, accountId) {
   if (op.after !== undefined && (typeof op.after !== 'string' || !UUID.test(op.after) || op.after === op.uuid)) return false;
   if (op.state === 'blocked_recurring' && op.command === null) return true;
   const c = op.command;
-  if (!c || c.uuid !== op.uuid || !c.args || c.args.id !== op.taskId) return false;
+  if (c && c.type === 'item_add' && c.uuid === op.uuid && c.args) return validCreate(c, op);
+  if (!c || c.uuid !== op.uuid || !c.args || c.args.id !== op.taskId || c.temp_id !== undefined) return false;
   if (c.type === 'item_complete') return validCompletion(c);
   if (c.type === 'item_update') return validReschedule(c);
   return false;
@@ -119,6 +128,12 @@ export class SyncCoordinator {
         try {
           // Once sent, a vanished task is ambiguous. Replay the exact UUID/payload,
           // which Todoist deduplicates, instead of treating absence as success/failure.
+          // A new task has no server copy to compare; the UUID makes the replay safe.
+          if (!record.sent && record.command.type === 'item_add') {
+            record.sent = true;
+            record.result = { state: 'retry', code: 'IN_FLIGHT' };
+            this.store.put(record);
+          }
           if (!record.sent) {
             // The full read is needed only for the subtask guard of a completion.
             if (record.command.type === 'item_complete' && !active) active = (await session.getTasks()).map((task) => normalizeTask(task));

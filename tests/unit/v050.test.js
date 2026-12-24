@@ -1,35 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDeviceStore } from '../../shared/domain/device-store.js';
 import { rescheduleBlock, rescheduledDue, rescheduleTargets } from '../../shared/domain/schedule.js';
-import { TodoistClient } from '../../app-side/todoist-client.js';
 import { OperationStore } from '../../app-side/operation-store.js';
 import { SyncCoordinator } from '../../app-side/sync-coordinator.js';
-import { createBridge } from '../../app-side/bridge.js';
-import { synchronizeDevice } from '../../shared/adapters/device-sync.js';
-import { MemoryFs } from '../helpers/memory-fs.js';
-import { fakeTodoist } from '../helpers/fake-todoist.js';
+import { world } from '../helpers/world.js';
 
 const TODAY = '2026-12-24';
-function settingsStorage(initial = {}) {
-  const values = new Map(Object.entries(initial));
-  return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: (key) => values.delete(key) };
-}
-export function world(remoteTasks) {
-  const server = fakeTodoist(remoteTasks);
-  const settings = settingsStorage({ 'pulso.token': 'simulated' });
-  const side = new OperationStore(settingsStorage());
-  const clock = { now: 1000 };
-  const client = new TodoistClient({ fetch: server.fetch, getToken: () => settings.getItem('pulso.token'), now: () => clock.now });
-  const bridge = createBridge({ coordinator: new SyncCoordinator({ client, store: side, now: () => clock.now }), store: side, settings, now: () => Date.parse('2026-12-24T15:00:00Z') });
-  const fs = new MemoryFs(); let n = 0;
-  const options = { now: () => new Date('2026-12-24T15:00:00.000Z'), uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}` };
-  const request = async (message) => { try { return await bridge.handle(message); } catch (error) { bridge.failed(error); return { error: error.code || error.message }; } };
-  const state = { server, settings, side, fs, options, clock, store: createDeviceStore(fs, options) };
-  state.sync = () => synchronizeDevice(state.store, request);
-  state.restart = () => { state.store = createDeviceStore(fs, options); return state.store; };
-  return state;
-}
+const memoryStorage = () => { const values = new Map(); return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)) }; };
 const remote = (id, due = null, extra = {}) => ({ id, content: `Tarefa ${id}`, due, ...extra });
 const ctx = { completedAt: '2026-12-24T15:00:00.000Z', localDate: TODAY, timezoneOffsetMinutes: 180 };
 
@@ -136,7 +113,7 @@ test('coordinator rejects reschedules carrying zones, recurrence text or extra f
   const base = { id: '1', title: 'T', projectId: 'p1', parentId: null, labels: [], priority: 1, due: null, revision: 'r0' };
   const make = (args, extra = {}) => ({ uuid: '00000000-0000-4000-8000-000000000009', accountId: 'a', taskId: '1', baseTask: base, state: 'pending',
     command: { uuid: '00000000-0000-4000-8000-000000000009', type: 'item_update', args }, ...extra });
-  const coordinator = () => new SyncCoordinator({ client: { createSession: () => ({ getUser: async () => ({ accountId: 'a' }) }) }, store: new OperationStore(settingsStorage()) });
+  const coordinator = () => new SyncCoordinator({ client: { createSession: () => ({ getUser: async () => ({ accountId: 'a' }) }) }, store: new OperationStore(memoryStorage()) });
   for (const args of [{ id: '1', due: { date: '2026-12-25', timezone: 'UTC' } }, { id: '1', due: { date: '2026-12-25', string: 'every day' } },
     { id: '1', due: { date: '2026-12-25T10:00:00Z' } }, { id: '1', content: 'x', due: { date: '2026-12-25' } }, { id: '2', due: { date: '2026-12-25' } }]) {
     await assert.rejects(coordinator().processOperations('a', [make(args)]), { code: 'INVALID_OPERATION' });

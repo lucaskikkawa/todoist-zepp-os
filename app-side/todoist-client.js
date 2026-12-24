@@ -129,8 +129,9 @@ export class TodoistClient {
     if (!response || !response.sync_status || !hasOwn(response.sync_status, command.uuid)) {
       throw new TodoistError('INVALID_RESPONSE');
     }
-    return response.sync_status[command.uuid] === 'ok'
-      ? { state: 'confirmed', code: 'OK' }
-      : { state: 'conflict', code: 'API_REJECTED' };
+    if (response.sync_status[command.uuid] !== 'ok') return { state: 'conflict', code: 'API_REJECTED' };
+    // item_add maps the watch's temp_id to the server id; a deduplicated replay may omit the mapping.
+    const mapped = command.temp_id && response.temp_id_mapping && response.temp_id_mapping[command.temp_id];
+    return mapped ? { state: 'confirmed', code: 'OK', remoteId: String(mapped) } : { state: 'confirmed', code: 'OK' };
   }
 }

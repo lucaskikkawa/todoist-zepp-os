@@ -31,14 +31,14 @@ test('preference sanitizing keeps defaults for unknown values and maps the v0.2 
   // An explicit start view wins over the legacy flag.
   assert.equal(sanitizePreferences({ startView: 'hoje', resumeLastView: true }).startView, 'hoje');
   assert.deepEqual(sanitizePreferences({ theme: 'grafite', fontSize: 'grande', density: 'compacta', startView: 'hoje', checkboxInList: true }),
-    { checkboxInList: true, theme: 'grafite', fontSize: 'grande', density: 'compacta', startView: 'hoje' });
+    { checkboxInList: true, theme: 'grafite', fontSize: 'grande', density: 'compacta', startView: 'hoje', templates: [] });
 });
 
 test('phone settings become the manifest preferences, including v0.2 keys', () => {
   assert.deepEqual(preferencesFromSettings(storage()), { ...PREFERENCE_DEFAULTS, resumeLastView: false });
   assert.equal(preferencesFromSettings(storage({ 'pulso.prefs.resume': 'true' })).startView, 'ultima');
   const prefs = preferencesFromSettings(storage({ 'pulso.prefs.theme': 'contraste', 'pulso.prefs.fontSize': 'pequeno', 'pulso.prefs.density': 'compacta', 'pulso.prefs.start': 'hoje', 'pulso.prefs.checkbox': 'true', 'pulso.token': 'NEVER' }));
-  assert.deepEqual(prefs, { checkboxInList: true, theme: 'contraste', fontSize: 'pequeno', density: 'compacta', startView: 'hoje', resumeLastView: false });
+  assert.deepEqual(prefs, { checkboxInList: true, theme: 'contraste', fontSize: 'pequeno', density: 'compacta', startView: 'hoje', templates: [], resumeLastView: false });
   assert.doesNotMatch(JSON.stringify(prefs), /NEVER/);
 });
 
@@ -60,7 +60,7 @@ test('watch store keeps appearance across restarts, migrates a v0.2 prefs file a
   assert.equal(migrated.lastView().group, 'today');
   migrated.setPreferences({ theme: 'contraste', fontSize: 'grande', density: 'compacta', startView: 'hoje' });
   const again = createDeviceStore(fs);
-  assert.deepEqual(again.preferences(), { checkboxInList: true, theme: 'contraste', fontSize: 'grande', density: 'compacta', startView: 'hoje', resumeLastView: false });
+  assert.deepEqual(again.preferences(), { checkboxInList: true, theme: 'contraste', fontSize: 'grande', density: 'compacta', startView: 'hoje', templates: [], resumeLastView: false });
   assert.equal(again.lastView(), null);
   assert.equal(again.saveLastView({ mode: 'labels', offset: 0 }), false);
   again.setPreferences({ startView: 'ultima' });
