@@ -28,6 +28,7 @@ Page(BasePage({
     }
     if (this.picking) { this.drawPicker(store, task); return; }
     const recurring = Boolean(task.due && task.due.is_recurring);
+    const sends = recurring && store.willSendRecurring(task);
     const children = store.children(task.id);
     const parent = task.parentId ? store.getTask(task.parentId) : null;
     const info = priorityInfo(task.priority);
@@ -39,7 +40,7 @@ Page(BasePage({
     if (store.metadata().readOnly) y = text(this, 'Somente consulta. Recupere a fila antes de concluir.', y, { color: colors.orange, text_size: 22 }) + 10;
     else if (task.local) y = text(this, task.localState === 'conflict' ? 'O Todoist recusou esta tarefa. Resolva nas configurações do Pulso no Zepp.' : 'Criada no relógio. Sincronize para enviar ao Todoist; depois disso você pode concluir ou reagendar.', y, { color: colors.orange, text_size: 21 }) + 10;
     else if (children.length) y = text(this, `Tarefa pai com ${children.length} subtarefa(s) pendente(s). Conclua as subtarefas primeiro.`, y, { color: colors.orange, text_size: 22 }) + 10;
-    else y = button(this, recurring ? 'Concluir só no relógio' : 'Concluir', y + 20, () => this.complete(store), { normal_color: 0x16553b, press_color: 0x287955 });
+    else y = button(this, recurring && !sends ? 'Concluir só no relógio' : 'Concluir', y + 20, () => this.complete(store), { normal_color: 0x16553b, press_color: 0x287955 });
     const readOnly = store.metadata().readOnly;
     const blocked = rescheduleBlock(task);
     if (!readOnly && !blocked) y = button(this, 'Reagendar', y, () => { this.picking = true; this.notice = null; this.draw(); });
@@ -58,7 +59,7 @@ Page(BasePage({
       children.slice(0, 5).forEach((child) => { y = button(this, `${priorityInfo(child.priority).label} ${short(child.title, 22)}`, y, () => push({ url: 'page/detail/index', params: { id: child.id } }), { text_size: 20, h: 44 }); });
       if (children.length > 5) y = text(this, `+ ${children.length - 5} outras subtarefas`, y, { text_size: 20, color: colors.muted }) + 6;
     }
-    if (recurring) y = text(this, `Recorrente${task.due.string ? ` (${task.due.string})` : ''}: a conclusão fica só no histórico local, sem envio ao Todoist.`, y, { color: colors.orange, text_size: 20 }) + 8;
+    if (recurring) y = text(this, `Recorrente${task.due.string ? ` (${task.due.string})` : ''}: ${sends ? 'a conclusão vai para o Todoist na próxima sincronização, com o horário do envio.' : 'a conclusão fica só no histórico local, sem envio ao Todoist.'}`, y, { color: colors.orange, text_size: 20 }) + 8;
     footer(this, y);
   },
   drawPicker(store, task) {

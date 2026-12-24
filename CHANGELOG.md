@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0] - 2026-12-24
+
+### Recorrentes (opcional)
+
+- Nova opção no Zepp, desligada por padrão: Enviar conclusões de recorrentes. Ligada, a conclusão de uma tarefa recorrente feita no relógio é enviada com `POST /tasks/{id}/close` e o UUID no `X-Request-Id`; o Todoist avança para a próxima ocorrência e registra o horário do envio.
+- Só uma conclusão por tarefa entre sincronizações e só se o vencimento no servidor ainda for o da ocorrência concluída; fora disso, a conclusão fica no histórico local, como antes.
+- Se a resposta se perder, o celular relê a tarefa antes de reenviar: vencimento já avançado conta como enviado, então nada é fechado duas vezes.
+- Telas de conclusão dizem se a recorrente vai ou não para o Todoist.
+
+### Correções
+
+- Uma tarefa recorrente concluída no relógio volta a aparecer assim que o servidor traz um vencimento novo, mesmo quando a regra não é diária simples.
+
 ## [0.7.0] - 2026-12-24
 
 ### Sincronização ao abrir e manutenção

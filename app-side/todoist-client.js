@@ -45,7 +45,7 @@ export class TodoistClient {
     return new TodoistClient({ fetch: this.fetch, getToken: () => token, now: this.now, gates: this.gates });
   }
 
-  async request(path, { method = 'GET', body } = {}) {
+  async request(path, { method = 'GET', body, headers: extraHeaders = {}, expectBody = true } = {}) {
     const token = this.getToken();
     if (typeof token !== 'string' || !token.trim()) throw new TodoistError('TOKEN_MISSING');
     let gate = this.gates.get(token);
@@ -59,6 +59,7 @@ export class TodoistClient {
         headers: {
           Authorization: `Bearer ${token.trim()}`,
           ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+          ...extraHeaders,
         },
         ...(body ? { body } : {}),
       });
@@ -84,6 +85,7 @@ export class TodoistClient {
         ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMIT' : status >= 500 ? 'TEMPORARY' : 'REQUEST_REJECTED',
       { status, retryAt });
     }
+    if (!expectBody) return null;
     try { return await response.json(); } catch { throw new TodoistError('INVALID_RESPONSE'); }
   }
 
@@ -121,6 +123,12 @@ export class TodoistClient {
   getTasks() { return this.paginate('/tasks'); }
   getProjects() { return this.paginate('/projects'); }
   getTask(id) { return this.request(`/tasks/${encodeURIComponent(id)}`); }
+
+  /** REST close: for a recurring task Todoist schedules the next occurrence. X-Request-Id carries the UUID. */
+  async closeTask(id, requestId) {
+    await this.request(`/tasks/${encodeURIComponent(id)}/close`, { method: 'POST', headers: { 'X-Request-Id': requestId }, expectBody: false });
+    return { state: 'confirmed', code: 'OK' };
+  }
 
   async runCommand(command) {
     const response = await this.request('/sync', {

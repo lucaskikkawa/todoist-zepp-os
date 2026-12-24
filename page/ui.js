@@ -3,7 +3,7 @@ import { back } from '@zos/router';
 import { priorityInfo } from '../shared/domain/tasks.js';
 import { shortDate } from '../shared/domain/schedule.js';
 export { shortDate };
-export const APP_VERSION = '0.7.0';
+export const APP_VERSION = '0.8.0';
 // Themes change panels, accent and text; the background stays the system black of the watch.
 const THEMES = {
   padrao: { panel: 0x1c2935, press: 0x355144, green: 0x59e0a4, ink: 0xf3f6f8, muted: 0xadb9c5, orange: 0xffc36b },
@@ -138,6 +138,7 @@ export function completeWithReadback(store, taskId, context) {
 export function operationLabel(op) {
   if (op.kind === 'reschedule' && op.localDue) return `Reagendar para ${shortDate(op.localDue.date)}`;
   if (op.kind === 'create') return 'Criar tarefa';
+  if (op.kind === 'close_recurring') return 'Concluir recorrente';
   return op.state === 'blocked_recurring' ? 'Concluir (recorrente)' : 'Concluir';
 }
 export function short(value, max = 30) { return String(value || '').length > max ? `${String(value).slice(0, max - 1)}…` : String(value || ''); }

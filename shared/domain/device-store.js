@@ -1,6 +1,6 @@
 import { checkedWrite, clone, decode, fail } from '../storage/integrity.js';
 import { Journal } from '../storage/journal.js';
-import { matchesFilter, normalizeTask, SCHEMA_VERSION, taskGroup } from './tasks.js';
+import { dueKey, matchesFilter, normalizeTask, SCHEMA_VERSION, taskGroup } from './tasks.js';
 import { dateInLocalTimezone, isRecurring, isSimpleDaily, nextDailyDate } from '../recurrence/daily.js';
 import { PREFERENCE_DEFAULTS, sanitizePreferences } from './preferences.js';
 import { rescheduleBlock, rescheduledDue } from './schedule.js';
@@ -200,9 +200,10 @@ export class DeviceStore {
       return hidden ? null : task;
     }
     const latest = events[events.length - 1];
+    // Never mask a recurrence change received from the server (our own close or another client),
+    // whether or not the rule could be advanced locally.
+    if (dueKey(latest.originalDue) !== dueKey(task.due)) return task;
     if (!latest.nextDue) return null;
-    // Never mask a recurrence change received from another client.
-    if (JSON.stringify(latest.originalDue) !== JSON.stringify(task.due)) return task;
     return { ...task, due: { ...task.due, date: latest.nextDue } };
   }
   effectiveTask(task) {
@@ -318,6 +319,7 @@ export class DeviceStore {
     if (typeof eventId !== 'string' || !eventId || typeof uuid !== 'string' || !uuid) fail('INVALID_UUID');
     const existingIds = new Set(this.journal.state.completions.map((event) => event.id).concat(this.journal.state.operations.map((operation) => operation.uuid)));
     if (eventId === uuid || existingIds.has(eventId) || existingIds.has(uuid)) fail('UUID_COLLISION');
+    const sendRecurring = this.willSendRecurring(task);
     const event = {
       id: eventId, taskId: task.id, title: task.title, accountId: this.metadata().accountId,
       occurrence: task.due ? clone(task.due) : null, originalDue: original.due,
@@ -325,13 +327,15 @@ export class DeviceStore {
       timezone: context.timezone || null, timezoneOffsetMinutes: offset,
       nextDue, recurring: isRecurring(task), operationUuid: uuid, resolved: false
     };
+    const command = sendRecurring ? { type: 'task_close', uuid, args: { id: task.id } }
+      : isRecurring(task) ? null : { type: 'item_complete', uuid, args: { id: task.id, completed_at: completedAt } };
     const operation = {
       uuid, taskId: task.id, accountId: event.accountId, completionId: eventId,
       // API v1 names the historical instant completed_at (official TypeScript SDK); queued v0.1/v0.2
       // operations keep their original date_completed payload because UUID and arguments are immutable.
-      command: isRecurring(task) ? null : { type: 'item_complete', uuid, args: { id: task.id, completed_at: completedAt } },
+      command, ...(sendRecurring ? { kind: 'close_recurring' } : {}),
       baseTask: predecessor ? { ...original, due: clone(task.due) } : original,
-      state: isRecurring(task) ? 'blocked_recurring' : 'pending',
+      state: isRecurring(task) && !sendRecurring ? 'blocked_recurring' : 'pending',
       ...(predecessor ? { after: predecessor.uuid } : {})
     };
     this.journal.commit((state) => { state.completions.push(event); state.operations.push(operation); });
@@ -363,6 +367,19 @@ export class DeviceStore {
     };
     this.journal.commit((state) => { state.operations.push(operation); });
     return clone(operation);
+  }
+  /**
+   * Opt-in (Settings): one recurring completion per task may be sent with POST /tasks/{id}/close,
+   * only while no earlier completion of the same task is still unsettled or not yet reflected.
+   */
+  willSendRecurring(taskOrId) {
+    const task = typeof taskOrId === 'string' ? this.getTask(taskOrId) : taskOrId;
+    if (!task || !isRecurring(task) || !this.preferences().sendRecurring) return false;
+    return !this.journal.state.completions.some((item) => {
+      if (item.taskId !== task.id || item.resolved) return false;
+      const op = this.journal.state.operations.find((candidate) => candidate.uuid === item.operationUuid);
+      return !op || !this.reflected(op);
+    });
   }
   /** Quick task from a template: a durable item_add with temp_id, listed at once and sent on the next sync. */
   createTask(content, { date = null } = {}, context = {}) {

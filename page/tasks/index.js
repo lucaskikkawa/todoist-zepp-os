@@ -181,9 +181,10 @@ Page(BasePage({
     if (!task) { this.confirmId = null; this.notice = 'Tarefa não está mais no cache. Sincronize para atualizar.'; this.draw(); return; }
     y = text(this, short(task.title, 90), y, { text_size: 24 }) + 6;
     const recurring = Boolean(task.due && task.due.is_recurring);
-    if (recurring) y = text(this, 'Recorrente: a conclusão fica só no histórico local, sem envio ao Todoist.', y, { color: colors.orange, text_size: 20 }) + 6;
+    const sends = recurring && store.willSendRecurring(task);
+    if (recurring) y = text(this, sends ? 'Recorrente: vai para o Todoist na próxima sincronização, com o horário do envio.' : 'Recorrente: a conclusão fica só no histórico local, sem envio ao Todoist.', y, { color: colors.orange, text_size: 20 }) + 6;
     y = button(this, 'Cancelar', y, () => { this.confirmId = null; this.draw(); });
-    y = button(this, recurring ? 'Concluir só no relógio' : 'Confirmar conclusão', y + 20, () => this.complete(store, task.id), { normal_color: 0x16553b, press_color: 0x287955 });
+    y = button(this, recurring && !sends ? 'Concluir só no relógio' : 'Confirmar conclusão', y + 20, () => this.complete(store, task.id), { normal_color: 0x16553b, press_color: 0x287955 });
     footer(this, y);
   },
   complete(store, id) {

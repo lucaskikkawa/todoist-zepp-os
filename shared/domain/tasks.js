@@ -26,6 +26,12 @@ export function normalizeTask(input) {
   };
 }
 
+/** Scheduling identity of a due date: date or date-time, zone and recurrence; server text is ignored. */
+export function dueKey(due) {
+  if (!due) return null;
+  return JSON.stringify([due.datetime || due.date || null, due.timezone || null, Boolean(due.is_recurring)]);
+}
+
 export function dueDate(task, timezoneOffsetMinutes = new Date().getTimezoneOffset()) {
   if (!task.due) return null;
   const value = String(task.due.datetime || task.due.date || '');

@@ -124,6 +124,12 @@ AppSettingsPage({
         onChange(value) { storage.setItem(PREFERENCE_KEYS.autoSync, value ? 'true' : 'false'); }
       }),
       Text({ paragraph: true }, 'Ligada por padrão: ao abrir o Pulso, se a última sincronização tiver mais de 15 minutos, ele tenta sincronizar. Sem celular por perto, segue offline com o cache.'),
+      Toggle({
+        label: 'Enviar conclusões de recorrentes',
+        value: storage.getItem(PREFERENCE_KEYS.sendRecurring) === 'true',
+        onChange(value) { storage.setItem(PREFERENCE_KEYS.sendRecurring, value ? 'true' : 'false'); }
+      }),
+      Text({ paragraph: true }, 'Desligada por padrão. Ligada, a conclusão de uma tarefa recorrente feita no relógio é enviada ao Todoist, que avança para a próxima ocorrência e registra o horário do envio, não o do toque. Só uma conclusão por tarefa entre sincronizações; outras ficam só no histórico local.'),
       Text({ paragraph: true, bold: true }, 'Aparência e início'),
       ...PREFERENCE_FIELDS.map(([name, label]) => Select({
         label,
@@ -138,9 +144,9 @@ AppSettingsPage({
       Text({ paragraph: true, bold: true }, pendingUnreadable ? 'Pendências para revisão' : `Pendências para revisão (${pending.length})`)
     );
     if (pendingUnreadable) children.push(Text({ paragraph: true }, 'Lista de pendências ilegível. Os dados foram preservados.'));
-    children.push(Text({ paragraph: true }, 'Recorrências permanecem apenas no histórico local nesta versão. Resolver não conclui a tarefa no Todoist: preserva o registro local e permite usar novamente o estado atual do servidor.'));
+    children.push(Text({ paragraph: true }, 'Resolver não altera o Todoist: mantém o registro no histórico do relógio e volta a usar o estado atual do servidor.'));
     pending.forEach((entry) => {
-      children.push(Text({ paragraph: true }, `Tarefa ${entry.taskId}: ${entry.state === 'blocked_recurring' ? 'recorrência sem envio' : entry.type === 'item_update' ? 'reagendamento em conflito' : entry.type === 'item_add' ? 'criação em conflito' : 'conclusão em conflito'}`));
+      children.push(Text({ paragraph: true }, `Tarefa ${entry.taskId}: ${entry.state === 'blocked_recurring' ? 'recorrência sem envio' : entry.type === 'item_update' ? 'reagendamento em conflito' : entry.type === 'item_add' ? 'criação em conflito' : entry.type === 'task_close' ? 'conclusão recorrente em conflito' : 'conclusão em conflito'}`));
       if (confirm === entry.uuid) {
         children.push(Text({ paragraph: true }, 'Confirmar: manter esta alteração apenas no relógio e usar o estado atual do Todoist?'));
         children.push(Button({ label: 'Confirmar resolução local', onClick() {

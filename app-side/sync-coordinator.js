@@ -1,4 +1,7 @@
 import { normalizeTask, TodoistError } from './todoist-client.js';
+import { dueKey } from '../shared/domain/tasks.js';
+
+export { dueKey };
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const commandKey = (op) => JSON.stringify({ taskId: op.taskId, command: op.command });
@@ -35,18 +38,16 @@ function validateOperation(op, accountId) {
   if (op.after !== undefined && (typeof op.after !== 'string' || !UUID.test(op.after) || op.after === op.uuid)) return false;
   if (op.state === 'blocked_recurring' && op.command === null) return true;
   const c = op.command;
+  if (c && c.type === 'task_close') {
+    // Opt-in recurring completion: only the task id, only for a recurring task, only once per task.
+    return c.uuid === op.uuid && c.args && Object.keys(c.args).join(',') === 'id' && c.args.id === op.taskId &&
+      Boolean(op.baseTask.due && op.baseTask.due.is_recurring) && op.after === undefined;
+  }
   if (c && c.type === 'item_add' && c.uuid === op.uuid && c.args) return validCreate(c, op);
   if (!c || c.uuid !== op.uuid || !c.args || c.args.id !== op.taskId || c.temp_id !== undefined) return false;
   if (c.type === 'item_complete') return validCompletion(c);
   if (c.type === 'item_update') return validReschedule(c);
   return false;
-}
-
-/** Server-generated text (string, lang) is not a scheduling change; date, time, zone and recurrence are. */
-export function dueKey(due) {
-  if (!due) return null;
-  const date = due.datetime || due.date || null;
-  return JSON.stringify([date, due.timezone || null, Boolean(due.is_recurring)]);
 }
 
 // After our own confirmed change the server revision is new; every other field must still match.
@@ -111,7 +112,8 @@ export class SyncCoordinator {
           finish({ state: 'conflict', code: 'REQUIRES_REVIEW' });
           continue;
         }
-        if (op.state === 'blocked_recurring' || (op.baseTask.due && op.baseTask.due.is_recurring)) {
+        const closing = record.command && record.command.type === 'task_close';
+        if (op.state === 'blocked_recurring' || (!closing && op.baseTask.due && op.baseTask.due.is_recurring)) {
           finish({ state: 'blocked_recurring', code: 'RECURRING_HISTORY_UNSUPPORTED' });
           continue;
         }
@@ -129,6 +131,13 @@ export class SyncCoordinator {
         try {
           // Once sent, a vanished task is ambiguous. Replay the exact UUID/payload,
           // which Todoist deduplicates, instead of treating absence as success/failure.
+          // A close may have landed even if its answer was lost: re-read before any resend. If the
+          // occurrence already moved on, it counts as done; an unchanged task is closed again.
+          if (closing && record.sent) {
+            const remote = normalizeTask(await session.getTask(op.taskId));
+            if (dueKey(remote.due) !== dueKey(op.baseTask.due)) { finish({ state: 'confirmed', code: 'ALREADY_APPLIED' }); continue; }
+            if (!sameTask(op.baseTask, remote)) { finish({ state: 'conflict', code: 'REMOTE_CHANGED' }); continue; }
+          }
           // A new task has no server copy to compare; the UUID makes the replay safe.
           if (!record.sent && record.command.type === 'item_add') {
             record.sent = true;
@@ -149,7 +158,7 @@ export class SyncCoordinator {
             record.result = { state: 'retry', code: 'IN_FLIGHT' };
             this.store.put(record);
           }
-          const result = await session.runCommand(record.command);
+          const result = closing ? await session.closeTask(op.taskId, record.uuid) : await session.runCommand(record.command);
           finish(result);
           if (result.state === 'confirmed' && active) active = active.filter((task) => task.id !== op.taskId);
         } catch (error) {

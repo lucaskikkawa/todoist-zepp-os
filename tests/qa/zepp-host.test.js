@@ -234,8 +234,8 @@ test('QA Zepp host mock: Settings expose the checkbox toggle and four appearance
   const storage = { getItem: (key) => state.settings.get(key) ?? null, setItem: (key,value) => state.settings.set(key,value), removeItem: (key) => state.settings.delete(key) };
   const nodes = (component) => state.settingsPage.build({ settingsStorage: storage }).children.filter((node) => node.component === component);
   // Checkbox (off by default) and Sincronizar ao abrir (on by default).
-  assert.deepEqual(nodes('Toggle').map((node) => node.props.label), ['Caixa de seleção na lista', 'Sincronizar ao abrir']);
-  assert.deepEqual(nodes('Toggle').map((node) => node.props.value), [false, true]);
+  assert.deepEqual(nodes('Toggle').map((node) => node.props.label), ['Caixa de seleção na lista', 'Sincronizar ao abrir', 'Enviar conclusões de recorrentes']);
+  assert.deepEqual(nodes('Toggle').map((node) => node.props.value), [false, true, false]);
   assert.deepEqual(nodes('Select').map((node) => node.props.value), ['padrao', 'medio', 'normal', 'inicio']);
   nodes('Toggle')[0].props.onChange(true);
   nodes('Select')[3].props.onChange('ultima');
