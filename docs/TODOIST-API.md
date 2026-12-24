@@ -1,4 +1,4 @@
-# API Todoist — evidências e limitações da v0.1.0
+# API Todoist — evidências e limitações
 
 Consulta realizada em 20/10/2026 na [referência oficial Todoist API v1](https://developer.todoist.com/api/v1/) e no [SDK oficial Python](https://github.com/Doist/todoist-api-python/blob/07aba94293fbbfa40470e0bdd89c00d1f943b847/todoist_api_python/api.py). Nenhuma chamada à conta real foi realizada; os testes usam dados simulados.
 
@@ -36,3 +36,12 @@ Erros públicos contêm apenas códigos estáveis; respostas brutas, cabeçalhos
 ## Evidência executada
 
 Os testes em `tests/integration/side-service.test.js` exercitam o cliente HTTP, o diário persistente e o coordenador com servidor/armazenamento simulados: paginação, 100/1.000/5.000 tarefas, erros intermediários, respostas perdidas, reinício, sucesso parcial, deduplicação, conflitos, subtarefas, conta diferente, recorrências bloqueadas, `Retry-After` e persistência antes do envio/ACK. São testes de integração entre módulos locais com transporte simulado; não são integração real Todoist/Zepp/Bluetooth.
+
+## Atualização da 1.0 (24/12/2026)
+
+Fontes consultadas: [SDK oficial TypeScript](https://github.com/Doist/todoist-api-typescript) (`src/types/sync/commands/tasks.ts` e `shared.ts`) e [SDK oficial Python](https://github.com/Doist/todoist-api-python) (`todoist_api_python/api.py`). A página da referência v1 não pôde ser lida por completo nesta sessão. Nenhuma chamada foi feita à conta real.
+
+- **`item_complete`**: o SDK TypeScript define `TaskCompleteArgs = { id, completedAt, ... }`, convertido para `completed_at` no envio. Por isso a 1.0 envia `completed_at`. Operações já na fila da v0.1/v0.2 mantêm `date_completed`, porque UUID e argumentos são imutáveis. Conferir na conta real que o horário histórico aparece no Todoist.
+- **`item_update`**: `TaskUpdateArgs` aceita `due` com `date`, `string`, `timezone`, `lang`, `isRecurring`. O Pulso envia só `{date}` (data ou data-hora flutuante) e bloqueia recorrentes e fusos fixos, porque mudar só a data poderia apagar a regra ou mover a hora.
+- **`item_add`**: `TaskAddArgs` aceita `content`, `due`, `projectId` e outros; a resposta traz `temp_id_mapping`. O Pulso envia `content` e, opcionalmente, `due.date`, sem projeto (Entrada).
+- **Recorrentes**: o mapa de comandos do SDK TypeScript não tem `item_close`; o comando de recorrência é `item_update_date_complete` `{id, due, isForward, resetSubtasks}`, ainda sem horário histórico. O SDK Python fecha tarefas com `POST /tasks/{id}/close` e documenta: "For recurring tasks, this schedules the next occurrence", enviando `X-Request-ID`. A 1.0 usa esse caminho só com a opção ligada, uma vez por tarefa, e relê a tarefa antes de qualquer reenvio, sem depender de o servidor deduplicar o `X-Request-ID`.

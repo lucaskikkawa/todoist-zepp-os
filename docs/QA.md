@@ -1,4 +1,21 @@
-# QA independente — Pulso 0.1.0
+# QA — Pulso
+
+## Resultados da 1.0 (24/12/2026)
+
+`npm run lint` aprovado, `npm test` com **146 testes aprovados e zero falhas**, `npm run build` gerando `dist/Pulso-1.0.0-*.zab` e `tests/qa/verify-artifact.py` aprovado. Novos testes por versão em `tests/unit/v030…v100.test.js` e no host Zepp simulado (`tests/qa/zepp-host.test.js`), incluindo:
+
+- Verificação do token sem gravar token nem conta; estados sem token, inválido, sem internet e recuperação ao trocar o token.
+- `completed_at` nas conclusões novas e `date_completed` aceito na fila antiga; comparação de vencimento sem o texto do servidor.
+- Preferências de aparência e tela inicial, migração do arquivo da v0.2 e contagens por grupo.
+- Reagendar, concluir depois de reagendar, reagendar duas vezes, conflito vindo de outro app, espera pela anterior e resposta perdida com o mesmo UUID, ponta a ponta contra o duplo da API.
+- Nova tarefa por modelo, sem duplicar no servidor após resposta perdida; bloqueio de concluir/reagendar antes de sincronizar; recusa do Todoist virando conflito.
+- Sincronizar ao abrir (uma vez por abertura, respeita a opção), compactação que nunca remove nada aberto e poda no celular.
+- Recorrentes opcionais: desligado por padrão, um fechamento por tarefa com `X-Request-Id`, releitura em vez de fechar duas vezes, conflito quando outro app mudou o vencimento.
+- Migração de arquivos da v0.1 (cache schema 1, fila com `date_completed`, preferências v0.2) até a sincronização com a 1.0, e carga de 5.000 tarefas com 100 alterações locais.
+
+Os mesmos limites continuam: Node e APIs simuladas não equivalem ao relógio nem à conta real.
+
+## QA independente — Pulso 0.1.0
 
 Responsabilidade: revisão independente da implementação, testes adicionais de falha e conferência do pacote. Ambiente Cloud sem relógio, Bluetooth ou conta Todoist real. Dados usados nos testes são sintéticos. O executor Node e mocks não equivalem ao runtime Zepp OS.
 

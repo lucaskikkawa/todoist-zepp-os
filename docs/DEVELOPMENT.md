@@ -43,6 +43,16 @@ O `appId` provisório está fixado em **1052671** para manter o mesmo namespace 
 
 Para simulador, instale o simulador Zepp separadamente e use `npm run dev`. As fontes são copiadas para uma árvore isolada no início: reinicie o comando após editar o código do projeto. Nenhum simulador gráfico foi executado no Cloud. [Guia da CLI](https://docs.zepp.com/docs/guides/tools/cli/).
 
+## Configurações no Zepp (1.0)
+
+- **Conexão com o Todoist**: estado (sem token, verificando, conectado, token inválido, sem internet), horário da última verificação, Salvar token (já verifica), Verificar token e Apagar token com confirmação.
+- **Preferências do relógio**: caixa de seleção na lista; Sincronizar ao abrir (ligada); Enviar conclusões de recorrentes (desligada).
+- **Aparência e início**: tema, tamanho do texto, lista Normal ou Compacta, tela inicial (Início, Hoje, Última visualização).
+- **Tarefas rápidas**: até 8 modelos de até 60 caracteres.
+- **Pendências para revisão**: conflitos de conclusão, reagendamento, criação e recorrentes, com resolução local explícita.
+
+Preferências e modelos chegam ao relógio na próxima sincronização.
+
 ## Configuração Todoist
 
 1. No Todoist, abra as configurações de integrações/desenvolvedor da sua conta e localize o token pessoal conforme a interface atual do serviço. Não crie um arquivo `.env` com esse valor.

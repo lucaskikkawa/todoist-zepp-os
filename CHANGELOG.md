@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0] - 2026-12-24
+
+### Release candidate
+
+- Teste de migração dos arquivos da v0.1 (cache schema 1, fila com `date_completed`, preferências da v0.2) até a sincronização com a nova versão.
+- Teste de carga com 5.000 tarefas e 100 alterações locais (listas, contagens, filtros e detalhe).
+- Documentação revisada: README, arquitetura e protocolo 2, evidências da API, configurações, QA e checklist físico da 1.0.
+
+### Correções
+
+- Uma recorrente enviada cuja tarefa sumiu do servidor vai para revisão em vez de ficar tentando de novo para sempre.
+
 ## [0.8.0] - 2026-12-24
 
 ### Recorrentes (opcional)

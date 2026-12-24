@@ -36,3 +36,17 @@ A referência da API Todoist e a decisão sobre recorrências estão em [TODOIST
 8. Medir memória, espaço e latência com volume representativo; verificar atualização mantendo o mesmo appId.
 
 Nenhuma dessas etapas pode ser marcada como executada somente pela compilação do pacote.
+
+## Validação física da 1.0
+
+Além dos itens acima, conferir no Bip 6 e na conta real:
+
+1. **Instalação**: `appId` aceito pelo portal; atualização a partir de uma instalação anterior mantendo cache, fila e preferências.
+2. **Configurações**: Verificar token muda para "Conectado" (e "Token inválido" com um token errado); os seletores de tema, texto, lista e tela inicial aparecem e chegam ao relógio depois de sincronizar.
+3. **Aparência**: os três temas e os três tamanhos de texto cabem em 390 × 450 sem cortar botões; lista compacta com 5 tarefas por página.
+4. **Sincronizar ao abrir**: com celular por perto, sincroniza sozinho; sem celular, abre rápido com o cache e mostra o aviso.
+5. **Concluir**: o horário do toque aparece no histórico do Todoist (`completed_at`).
+6. **Reagendar** offline para amanhã e sábado; depois de sincronizar, o Todoist mostra a nova data e, em tarefa com hora, a mesma hora. Reagendar e concluir em seguida, offline, chega ao Todoist sem conflito.
+7. **Nova tarefa** offline a partir de um modelo; depois de sincronizar, aparece uma única vez na Entrada.
+8. **Recorrentes** com a opção ligada: concluir offline uma vez, sincronizar e conferir que avançou só uma ocorrência.
+9. **Tempo de resposta** de abrir o detalhe, concluir e reagendar com o volume real da sua conta; tela Sobre mostra o tamanho aproximado dos dados.

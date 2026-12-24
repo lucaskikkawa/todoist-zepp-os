@@ -163,7 +163,9 @@ export class SyncCoordinator {
           if (result.state === 'confirmed' && active) active = active.filter((task) => task.id !== op.taskId);
         } catch (error) {
           if (!(error instanceof TodoistError)) throw error;
-          const state = error.code === 'NOT_FOUND' && !record.sent ? 'conflict' : 'retry';
+          // A sent completion may 404 because it worked, so it is replayed; a recurring task that vanished
+          // after a close cannot be checked again and goes to review instead of retrying forever.
+          const state = error.code === 'NOT_FOUND' && (!record.sent || closing) ? 'conflict' : 'retry';
           finish({ state, code: error.code === 'NOT_FOUND' ? 'REMOTE_MISSING' : error.code,
             ...(error.retryAt ? { retryAt: error.retryAt } : {}) });
           // Do not hammer unavailable network/credentials or bypass Retry-After.

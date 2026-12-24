@@ -2,7 +2,7 @@
 
 ## Componentes
 
-`app.js` carrega o armazenamento antes de qualquer rede. `page/{tasks,detail,pending,history}` usa widgets nativos Zepp em pt-BR, com paginação local de oito itens por tela. Detalhes e histórico permitem ler o título completo. `shared/domain`, `storage` e `recurrence` não dependem do Zepp. `shared/adapters` isola filesystem, relógio e transporte ZML.
+`app.js` carrega o armazenamento antes de qualquer rede. `page/{tasks,detail,pending,history,about}` usa widgets nativos Zepp em pt-BR; a lista mostra 4 tarefas por página (5 na densidade compacta) e a tela inicial conta tarefas por grupo. Detalhes e histórico permitem ler o título completo. `shared/domain`, `storage` e `recurrence` não dependem do Zepp. `shared/adapters` isola filesystem, relógio e transporte ZML.
 
 `app-side/index.js` adapta a resposta `fetch` do Zepp para o cliente HTTP. `todoist-client.js`, `operation-store.js` e `sync-coordinator.js` fazem autenticação, paginação, journal e conflitos. `bridge.js` coordena a sessão e fornece blocos. `setting/index.js` recebe token, mostra estado e oferece resolução local explícita. Não há backend próprio.
 
@@ -16,9 +16,9 @@ Eventos de conclusão e comandos são registros separados. Eventos preservam tí
 
 No celular, `OperationStore` verifica dois espelhos no Settings Storage antes de envio e ACK. Não há `fsync` ou transação multiarquivo documentada no Zepp: verificação de leitura e testes simulados não substituem reinício/queda de energia no hardware.
 
-## Protocolo v1
+## Protocolo 2
 
-Todas as mensagens incluem `params.protocol=1`.
+Todas as mensagens incluem `params.protocol=2` (a v0.5 adicionou operações `item_update`, `item_add`, `task_close` e o vínculo `after`; relógio e celular vêm no mesmo pacote).
 
 1. `pulso.identify`: identifica a conta autenticada. Conta diferente bloqueia o processo antes de enviar pendências.
 2. `pulso.operation`: uma operação por solicitação; o Side Service verifica/persiste antes de enviar e devolve resultado persistido. O relógio grava cada resultado antes de continuar. Operações novas criadas durante a sincronização não entram no snapshot da fila em andamento.
@@ -27,7 +27,7 @@ Todas as mensagens incluem `params.protocol=1`.
 5. O relógio verifica o checksum recebido, persiste e relê blocos; valida contagens/duplicatas antes de ativar o manifesto.
 6. `pulso.installed`: libera a cópia transitória no celular e atualiza estado das configurações. ACK perdido aqui não desfaz cache já instalado.
 
-Após reinício do Side Service, snapshot transitório pode expirar: repetir toda a leitura na próxima sessão, sem substituir o cache anterior. Última sincronização só muda após ativação completa no relógio. A v0.1 sincroniza por ação manual; reconexão Bluetooth isolada não dispara trabalho garantido em segundo plano.
+Após reinício do Side Service, snapshot transitório pode expirar: repetir toda a leitura na próxima sessão, sem substituir o cache anterior. Última sincronização só muda após ativação completa no relógio. A sincronização acontece pelo botão ou ao abrir o app (opção ligada por padrão, uma tentativa por abertura quando o cache tem mais de 15 minutos); reconexão Bluetooth isolada não dispara trabalho em segundo plano.
 
 ## Segurança de escrita e conflitos
 
@@ -46,3 +46,30 @@ Concluídas comuns ficam ocultas sobre snapshots desatualizados. Uma tarefa reab
 A lista e os detalhes leem blocos; não carregam todas as tarefas de forma permanente no relógio. A validação usa conjunto de IDs e o histórico/journal fica em memória durante uso. Não há corte por data nem limite fixo de 100/1.000/5.000 tarefas. Esses volumes são somente cargas de teste, sem equivalência a capacidade física comprovada.
 
 A primeira operação de cada chamada ao coordenador pode exigir leitura completa das tarefas para proteger subtarefas; lotes grandes de conclusões têm custo de rede adicional na v0.1. Sob falta de capacidade, a política é falhar mantendo cache/fila anteriores, jamais truncar dados silenciosamente.
+
+## Operações da 1.0
+
+| Ação no relógio | Comando enviado | Conferência antes do primeiro envio | Reenvio após resposta perdida |
+| --- | --- | --- | --- |
+| Concluir | `item_complete` `{id, completed_at}` (fila da v0.1/v0.2 mantém `date_completed`) | conta, tarefa, revisão, título, projeto, pai, prioridade, vencimento e subtarefas ativas | mesmo UUID e payload |
+| Reagendar | `item_update` `{id, due: {date}}` (data ou data-hora flutuante, nunca fuso nem regra) | os mesmos campos, sem subtarefas | mesmo UUID e payload |
+| Nova tarefa | `item_add` `{content, due?}` com `temp_id` local, sem projeto | nenhuma (a tarefa ainda não existe) | mesmo UUID; o Todoist deduplica |
+| Concluir recorrente (opcional) | `POST /tasks/{id}/close` com `X-Request-Id` = UUID | os mesmos campos, com revisão | relê a tarefa: vencimento já avançado conta como enviado, sem fechar de novo |
+
+O vencimento é comparado por data, hora, fuso e recorrência; o texto livre (`string`, `lang`) gerado pelo Todoist não conta como mudança.
+
+### Operações em sequência
+
+Uma operação criada enquanto outra da mesma tarefa ainda não aparece no cache leva `after` (UUID da anterior) e um `baseTask` com o estado esperado depois dela. O celular só a envia quando a anterior está confirmada, e então ignora a revisão (que mudou por causa da nossa própria escrita) mas confere todos os outros campos. Se a anterior ainda vai ser tentada de novo, a seguinte fica `retry` (`WAITING_PREVIOUS`); se a anterior virou conflito, a seguinte também vira (`DEPENDENCY_BLOCKED`).
+
+### Sobreposição local
+
+Reagendamentos e tarefas criadas aparecem no relógio na hora. A sobreposição some quando uma geração mais nova que a confirmação chega do servidor, ou quando a operação vira conflito (aí vale o estado do servidor). Tarefas criadas no relógio são marcadas com "+" e não podem ser concluídas nem reagendadas antes de sincronizar.
+
+### Preferências e conexão
+
+As preferências (tema, texto, densidade, tela inicial, caixa de seleção, modelos, sincronizar ao abrir, enviar recorrentes) seguem no manifesto de `pulso.snapshot` e são gravadas no relógio depois que a geração é ativada; valores inválidos voltam ao padrão. O estado da conexão (`pulso.connection`) guarda só estado e horário; é atualizado por Verificar token (`GET /user`) e por cada sincronização.
+
+### Manutenção
+
+Depois de cada sincronização verificada, o relógio compacta o diário: só remove operações confirmadas ou resolvidas, já refletidas no cache, com mais de 30 dias e fora das 200 conclusões mais recentes. O celular remove registros confirmados ou resolvidos com mais de 90 dias. Nada pendente, em conflito ou recorrente bloqueado é removido.
