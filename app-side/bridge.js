@@ -15,7 +15,7 @@ export function createBridge({ coordinator, store, settings, now = () => Date.no
   const saveStatus = (value) => settings.setItem('pulso.status', value);
   function publish(accountId) {
     const records = store.list().filter((record) => record.accountId === accountId && ['conflict', 'blocked_recurring'].includes(record.result.state));
-    settings.setItem('pulso.pending', JSON.stringify(records.map((record) => ({ accountId, uuid: record.uuid, taskId: record.taskId, state: record.result.state, code: record.result.code }))));
+    settings.setItem('pulso.pending', JSON.stringify(records.map((record) => ({ accountId, uuid: record.uuid, taskId: record.taskId, type: record.command ? record.command.type : null, state: record.result.state, code: record.result.code }))));
   }
   return {
     async handle({ method, params = {} }) {

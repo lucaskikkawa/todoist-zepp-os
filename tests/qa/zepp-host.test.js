@@ -166,7 +166,7 @@ test('QA Zepp host mock: actual Side native fetch wrapper, task page and detail 
   findButton('Concluir').props.click_func();
   assert.equal(state.app.globalData.store.pendingOperations().length, 1);
   assert.equal(state.app.globalData.store.history()[0].localDate, '2026-10-20');
-  pending.onInit(); pending.build(); assert.ok(state.widgets.some((item) => item.props.text === 'A enviar'));
+  pending.onInit(); pending.build(); assert.ok(state.widgets.some((item) => item.props.text === 'Concluir • A enviar'));
   history.onInit(); history.build(); assert.ok(state.widgets.some((item) => item.props.text.includes('Dia local: 2026-10-20')));
   await synchronizeDevice(state.app.globalData.store, request);
   assert.equal(commands.length, 1);
@@ -338,6 +338,31 @@ test('QA Zepp host mock: v0.4 appearance — counts on home, Today as start view
   state.widgets.length = 0; page.onInit(); page.build();
   assert.equal(findButton('Hoje (7)').props.normal_color, normalPanel);
   assert.equal(findButton('Hoje (7)').props.text_size, 23);
+});
+
+test('QA Zepp host mock: v0.5 reschedule from the detail page, shown at once and listed in Pendências', () => {
+  state.files.clear(); state.widgets.length = 0; state.app.onCreate();
+  const store = state.app.globalData.store;
+  const tasks = [{ id: 'm', title: 'Mover', projectId: 'p', priority: 1, due: { date: '2026-10-20' }, revision: 'r' },
+    { id: 'rec', title: 'Recorrente', projectId: 'p', priority: 1, due: { date: '2026-10-20', is_recurring: true, string: 'toda segunda' }, revision: 'r' }];
+  store.beginGeneration({ id: 'g5', accountId: 'a', blockCount: 1, count: 2 });
+  store.stageBlock('g5', 0, tasks); store.activateGeneration('g5');
+  const [, detail, pending] = state.pages;
+  detail.onInit({ id: 'm' }); detail.build();
+  findButton('Reagendar').props.click_func();
+  // Local day in the host mock is 2026-10-20 (a Tuesday).
+  assert.ok(findButton('Amanhã • 21/10') && findButton('Sábado • 24/10') && findButton('Próxima segunda • 26/10'));
+  findButton('Amanhã • 21/10').props.click_func();
+  assert.ok(shown('Reagendada para 21/10 no relógio'));
+  assert.ok(shown('Vence: 21/10/2026') && shown('ainda não enviada ao Todoist'));
+  assert.equal(store.pendingOperations()[0].command.type, 'item_update');
+  state.widgets.length = 0;
+  pending.onInit(); pending.build();
+  assert.ok(shown('Reagendar para 21/10 • A enviar'));
+  state.widgets.length = 0;
+  detail.onInit({ id: 'rec' }); detail.build();
+  assert.equal(findButton('Reagendar'), undefined);
+  assert.ok(shown('reagende no app do Todoist'));
 });
 
 test('QA Zepp host mock: detail of a parent shows children and blocks completion', async () => {

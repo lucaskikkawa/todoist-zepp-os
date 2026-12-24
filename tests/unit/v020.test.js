@@ -30,8 +30,8 @@ const sample = () => [
   fixtureTask(4, { projectId: 'p1', projectName: 'Casa', parentId: '1' })
 ];
 
-test('protocol version is unchanged and priorities have distinct colors and text', () => {
-  assert.equal(PROTOCOL_VERSION, 1);
+test('protocol version is 2 since v0.5 and priorities have distinct colors and text', () => {
+  assert.equal(PROTOCOL_VERSION, 2);
   const infos = [4, 3, 2, 1].map(priorityInfo);
   assert.deepEqual(infos.map((info) => info.label), ['P1', 'P2', 'P3', 'P4']);
   assert.equal(new Set(infos.map((info) => info.color)).size, 4);
@@ -264,7 +264,7 @@ test('bridge manifest carries preferences from settings and nothing else is adde
   assert.deepEqual(legacyPrefs(manifest.preferences), { checkboxInList: true, resumeLastView: false });
   const block = await bridge.handle({ method: 'pulso.block', params: { protocol: PROTOCOL_VERSION, accountId: 'a', id: manifest.id, index: 0 } });
   assert.deepEqual(block.tasks[0].labels, ['x']);
-  await assert.rejects(bridge.handle({ method: 'pulso.snapshot', params: { protocol: 2, accountId: 'a' } }), /PROTOCOL_MISMATCH/);
+  await assert.rejects(bridge.handle({ method: 'pulso.snapshot', params: { protocol: 1, accountId: 'a' } }), /PROTOCOL_MISMATCH/);
 });
 
 test('state description is consistent: cache, last sync, pending, errors', () => {

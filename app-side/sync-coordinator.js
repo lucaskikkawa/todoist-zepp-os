@@ -5,17 +5,32 @@ const commandKey = (op) => JSON.stringify({ taskId: op.taskId, command: op.comma
 const resultOf = (record) => ({ uuid: record.uuid, ...record.result });
 const terminal = new Set(['confirmed', 'conflict', 'resolved', 'blocked_recurring']);
 
-function validateOperation(op, accountId) {
-  if (!op || typeof op.uuid !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(op.uuid) ||
-      op.accountId !== accountId || typeof op.taskId !== 'string' || !op.baseTask || op.baseTask.id !== op.taskId ||
-      !['pending', 'retry', 'conflict', 'blocked_recurring'].includes(op.state)) return false;
-  if (op.state === 'blocked_recurring' && op.command === null) return true;
-  const c = op.command;
-  if (!c || c.uuid !== op.uuid || c.type !== 'item_complete' || !c.args || c.args.id !== op.taskId) return false;
+const UUID = /^[a-zA-Z0-9-]{8,80}$/;
+const LOCAL_DUE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2})?$/;
+
+function validCompletion(c) {
   // v1 uses completed_at; date_completed is kept only for operations queued by v0.1/v0.2.
   const keys = Object.keys(c.args).sort().join(',');
   const instant = keys === 'completed_at,id' ? c.args.completed_at : keys === 'date_completed,id' ? c.args.date_completed : null;
   return typeof instant === 'string' && /Z$/.test(instant) && Number.isFinite(Date.parse(instant));
+}
+function validReschedule(c) {
+  // Only a date or a floating date-time: never a zone, a recurrence string or another field.
+  return Object.keys(c.args).sort().join(',') === 'due,id' && c.args.due && typeof c.args.due === 'object' &&
+    Object.keys(c.args.due).join(',') === 'date' && LOCAL_DUE.test(c.args.due.date);
+}
+
+function validateOperation(op, accountId) {
+  if (!op || typeof op.uuid !== 'string' || !UUID.test(op.uuid) ||
+      op.accountId !== accountId || typeof op.taskId !== 'string' || !op.baseTask || op.baseTask.id !== op.taskId ||
+      !['pending', 'retry', 'conflict', 'blocked_recurring'].includes(op.state)) return false;
+  if (op.after !== undefined && (typeof op.after !== 'string' || !UUID.test(op.after) || op.after === op.uuid)) return false;
+  if (op.state === 'blocked_recurring' && op.command === null) return true;
+  const c = op.command;
+  if (!c || c.uuid !== op.uuid || !c.args || c.args.id !== op.taskId) return false;
+  if (c.type === 'item_complete') return validCompletion(c);
+  if (c.type === 'item_update') return validReschedule(c);
+  return false;
 }
 
 /** Server-generated text (string, lang) is not a scheduling change; date, time, zone and recurrence are. */
@@ -25,10 +40,11 @@ export function dueKey(due) {
   return JSON.stringify([date, due.timezone || null, Boolean(due.is_recurring)]);
 }
 
-function sameTask(base, remote) {
+// After our own confirmed change the server revision is new; every other field must still match.
+function sameTask(base, remote, { ignoreRevision = false } = {}) {
   return base.id === remote.id && base.title === remote.title && base.projectId === remote.projectId &&
-    base.parentId === remote.parentId && base.priority === remote.priority && base.revision === remote.revision &&
-    dueKey(base.due) === dueKey(remote.due);
+    base.parentId === remote.parentId && base.priority === remote.priority &&
+    (ignoreRevision || base.revision === remote.revision) && dueKey(base.due) === dueKey(remote.due);
 }
 
 export class SyncCoordinator {
@@ -90,17 +106,27 @@ export class SyncCoordinator {
           continue;
         }
         if (blockedTasks.has(op.taskId)) { finish({ state: 'conflict', code: 'DEPENDENCY_BLOCKED' }); continue; }
+        // An operation built on an earlier one of ours waits for it, and fails with it.
+        let ignoreRevision = false;
+        if (op.after && !record.sent) {
+          const previous = this.store.get(accountId, op.after);
+          const previousState = previous && previous.result.state;
+          if (previousState === 'confirmed') ignoreRevision = true;
+          else if (previousState === 'retry') { results.push({ uuid: op.uuid, state: 'retry', code: 'WAITING_PREVIOUS' }); continue; }
+          else if (previousState) { finish({ state: 'conflict', code: 'DEPENDENCY_BLOCKED' }); continue; }
+        }
         if (record.result.retryAt > this.now()) { results.push(resultOf(record)); continue; }
         try {
           // Once sent, a vanished task is ambiguous. Replay the exact UUID/payload,
           // which Todoist deduplicates, instead of treating absence as success/failure.
           if (!record.sent) {
-            if (!active) active = (await session.getTasks()).map((task) => normalizeTask(task));
+            // The full read is needed only for the subtask guard of a completion.
+            if (record.command.type === 'item_complete' && !active) active = (await session.getTasks()).map((task) => normalizeTask(task));
             const remote = normalizeTask(await session.getTask(op.taskId));
-            if (!sameTask(op.baseTask, remote)) { finish({ state: 'conflict', code: 'REMOTE_CHANGED' }); continue; }
+            if (!sameTask(op.baseTask, remote, { ignoreRevision })) { finish({ state: 'conflict', code: 'REMOTE_CHANGED' }); continue; }
             // item_complete also archives descendants. Require completion of children
             // first; never silently archive work the user has not completed.
-            if (active.some((task) => task.parentId === op.taskId)) {
+            if (record.command.type === 'item_complete' && active.some((task) => task.parentId === op.taskId)) {
               finish({ state: 'conflict', code: 'ACTIVE_SUBTASKS' }); continue;
             }
             record.sent = true;

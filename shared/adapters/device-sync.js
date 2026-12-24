@@ -1,5 +1,6 @@
 import { checksum } from '../storage/integrity.js';
-export const PROTOCOL_VERSION = 1;
+import { PROTOCOL_VERSION } from '../protocol/constants.js';
+export { PROTOCOL_VERSION };
 
 // The transport carries domain data only; HTTPS and authentication stay on phone.
 export function synchronizeDevice(store, request, onProgress = () => {}) {

@@ -1,7 +1,9 @@
 import { createWidget, deleteWidget, widget, align, text_style, getTextLayout } from '@zos/ui';
 import { back } from '@zos/router';
 import { priorityInfo } from '../shared/domain/tasks.js';
-export const APP_VERSION = '0.4.0';
+import { shortDate } from '../shared/domain/schedule.js';
+export { shortDate };
+export const APP_VERSION = '0.5.0';
 // Themes change panels, accent and text; the background stays the system black of the watch.
 const THEMES = {
   padrao: { panel: 0x1c2935, press: 0x355144, green: 0x59e0a4, ink: 0xf3f6f8, muted: 0xadb9c5, orange: 0xffc36b },
@@ -80,7 +82,12 @@ const messages = {
   TASK_NOT_FOUND: 'Tarefa não está mais no cache. Sincronize para atualizar.',
   SYNC_BUSY: 'O celular já está sincronizando. Aguarde e tente de novo.',
   SNAPSHOT_EXPIRED: 'Sincronização interrompida. Tente de novo.',
-  PROTOCOL_MISMATCH: 'Versões diferentes no relógio e no celular. Atualize o Pulso.'
+  PROTOCOL_MISMATCH: 'Versões diferentes no relógio e no celular. Atualize o Pulso.',
+  RESCHEDULE_RECURRING: 'Tarefa recorrente: reagende no app do Todoist para não perder a regra.',
+  RESCHEDULE_FIXED_TIME: 'Horário com fuso fixo: reagende no app do Todoist para não mudar a hora.',
+  RESCHEDULE_UNKNOWN_DATE: 'Formato de data desconhecido: reagende no app do Todoist.',
+  LOCAL_TASK_NOT_SYNCED: 'Tarefa criada no relógio: sincronize antes de alterar.',
+  INVALID_DATE: 'Data inválida. Nada foi alterado.'
 };
 const offlineMessage = 'Sem conexão com o Zepp ou a internet. Os dados locais continuam disponíveis. Tente sincronizar depois.';
 const genericMessage = 'Erro inesperado. Tente de novo. Os dados locais continuam salvos.';
@@ -124,6 +131,12 @@ export function completeWithReadback(store, taskId, context) {
     const saved = store.history({ offset: 0, limit: 200 }).some((item) => item.id === event.id);
     return saved ? { ok: true } : { ok: false, message: 'Conclusão não confirmada. Confira o Histórico local antes de tentar de novo.' };
   } catch (error) { return { ok: false, message: errorMessage(error) }; }
+}
+/** What a queued operation does, without task titles. */
+export function operationLabel(op) {
+  if (op.kind === 'reschedule' && op.localDue) return `Reagendar para ${shortDate(op.localDue.date)}`;
+  if (op.kind === 'create') return 'Criar tarefa';
+  return op.state === 'blocked_recurring' ? 'Concluir (recorrente)' : 'Concluir';
 }
 export function short(value, max = 30) { return String(value || '').length > max ? `${String(value).slice(0, max - 1)}…` : String(value || ''); }
 export const states = { pending: 'A enviar', retry: 'Tentar depois', conflict: 'Conflito — veja o Zepp', blocked_recurring: 'Recorrência: só no relógio', confirmed: 'Confirmada no Todoist', resolved: 'Resolvida no Zepp', unknown: 'Não confirmada' };

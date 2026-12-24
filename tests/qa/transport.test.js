@@ -16,7 +16,7 @@ function setup() {
 function remote({ fault, accountId = 'a', onCall = () => {} } = {}) {
   const blocks = [[{ id: '1', content: 'Antiga 1' }], [{ id: '2', content: 'Antiga 2' }]];
   return async ({ method, params }) => {
-    assert.equal(params.protocol, 1);
+    assert.equal(params.protocol, 2);
     onCall(method, params);
     if (fault) { const response = fault(method, params); if (response) return response; }
     if (method === 'pulso.identify') return { accountId };

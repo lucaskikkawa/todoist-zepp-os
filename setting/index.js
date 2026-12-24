@@ -110,9 +110,9 @@ AppSettingsPage({
     if (pendingUnreadable) children.push(Text({ paragraph: true }, 'Lista de pendências ilegível. Os dados foram preservados.'));
     children.push(Text({ paragraph: true }, 'Recorrências permanecem apenas no histórico local nesta versão. Resolver não conclui a tarefa no Todoist: preserva o registro local e permite usar novamente o estado atual do servidor.'));
     pending.forEach((entry) => {
-      children.push(Text({ paragraph: true }, `Tarefa ${entry.taskId}: ${entry.state === 'blocked_recurring' ? 'recorrência sem envio' : 'conflito'}`));
+      children.push(Text({ paragraph: true }, `Tarefa ${entry.taskId}: ${entry.state === 'blocked_recurring' ? 'recorrência sem envio' : entry.type === 'item_update' ? 'reagendamento em conflito' : entry.type === 'item_add' ? 'criação em conflito' : 'conclusão em conflito'}`));
       if (confirm === entry.uuid) {
-        children.push(Text({ paragraph: true }, 'Confirmar: manter esta conclusão apenas no histórico local e usar o estado atual do Todoist?'));
+        children.push(Text({ paragraph: true }, 'Confirmar: manter esta alteração apenas no relógio e usar o estado atual do Todoist?'));
         children.push(Button({ label: 'Confirmar resolução local', onClick() {
           storage.setItem('pulso.resolve', JSON.stringify({ accountId: entry.accountId, uuid: entry.uuid }));
           storage.removeItem('pulso.confirmResolve');

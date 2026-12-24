@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.0] - 2026-12-24
+
+### Reagendar offline
+
+- Detalhe da tarefa ganha Reagendar: Hoje, Amanhã, Depois de amanhã, Sábado e Próxima segunda.
+- Cada reagendamento vira uma operação `item_update` com UUID imutável, aparece na hora no relógio e é enviada na próxima sincronização; uma resposta perdida é reenviada com o mesmo UUID.
+- Hora flutuante é mantida. Tarefas recorrentes e com fuso fixo ficam bloqueadas, com explicação.
+- Operações em sequência na mesma tarefa (reagendar e depois concluir) levam o estado esperado e o vínculo com a anterior, então não geram conflito falso; se a anterior falhar, a seguinte aguarda revisão.
+- Pendências mostram o tipo da alteração; conflitos de reagendamento podem ser resolvidos no Zepp.
+- Protocolo relógio ↔ celular passa para a versão 2.
+
 ## [0.4.0] - 2026-12-24
 
 ### Aparência e tela inicial

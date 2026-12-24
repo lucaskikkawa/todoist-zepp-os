@@ -3,6 +3,7 @@ import { Journal } from '../storage/journal.js';
 import { matchesFilter, normalizeTask, SCHEMA_VERSION, taskGroup } from './tasks.js';
 import { dateInLocalTimezone, isRecurring, isSimpleDaily, nextDailyDate } from '../recurrence/daily.js';
 import { PREFERENCE_DEFAULTS, sanitizePreferences } from './preferences.js';
+import { rescheduleBlock, rescheduledDue } from './schedule.js';
 
 function defaultUuid() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
@@ -164,7 +165,22 @@ export class DeviceStore {
     this.forEachTask((task) => { if (task.id === String(id)) found = task; });
     return found ? clone(found) : null;
   }
-  effectiveTask(task) {
+  /** An operation's own effect is in the cache once a generation newer than its confirmation is active. */
+  reflected(operation) {
+    return operation.state === 'confirmed' && operation.confirmedGenerationSequence !== undefined &&
+      Boolean(this.manifest) && this.manifest.sequence > operation.confirmedGenerationSequence;
+  }
+  /** Local edits still to be shown over the cache: pending, retrying, or confirmed but not yet re-read. */
+  activeEdits(taskId, kind) {
+    return this.journal.state.operations.filter((op) => op.taskId === taskId && op.kind === kind &&
+      !['conflict', 'resolved'].includes(op.state) && !this.reflected(op));
+  }
+  /** Latest own operation on a task whose effect the cache does not show yet; later operations build on it. */
+  unreflectedPredecessor(taskId) {
+    const list = this.journal.state.operations.filter((op) => op.taskId === taskId && op.state !== 'resolved' && op.command && !this.reflected(op));
+    return list.length ? list[list.length - 1] : null;
+  }
+  completionView(task) {
     const events = this.journal.state.completions.filter((event) => event.taskId === task.id && !event.resolved);
     if (!events.length) return task;
     if (!isRecurring(task)) {
@@ -181,6 +197,13 @@ export class DeviceStore {
     // Never mask a recurrence change received from another client.
     if (JSON.stringify(latest.originalDue) !== JSON.stringify(task.due)) return task;
     return { ...task, due: { ...task.due, date: latest.nextDue } };
+  }
+  effectiveTask(task) {
+    const visible = this.completionView(task);
+    if (!visible) return null;
+    const edits = this.activeEdits(task.id, 'reschedule');
+    if (!edits.length) return visible;
+    return { ...visible, due: clone(edits[edits.length - 1].localDue) };
   }
   getTask(id) { const task = this.rawTask(id); return task ? this.effectiveTask(task) : null; }
   listTasks({ group, projectId, label, offset = 0, limit = 20, timezoneOffsetMinutes = this.now().getTimezoneOffset(), today = dateInLocalTimezone(this.now().toISOString(), timezoneOffsetMinutes) } = {}) {
@@ -280,6 +303,8 @@ export class DeviceStore {
     if (isRecurring(task) && previous.some((event) => event.localDate === localDate)) return clone(previous[previous.length - 1]);
     const original = this.rawTask(task.id);
     const nextDue = isSimpleDaily(task) ? nextDailyDate(task.due.date) : null;
+    // After a local reschedule the server is expected to hold the new due date, not the cached one.
+    const predecessor = isRecurring(task) ? null : this.unreflectedPredecessor(task.id);
     const eventId = this.uuid();
     const uuid = this.uuid();
     if (typeof eventId !== 'string' || !eventId || typeof uuid !== 'string' || !uuid) fail('INVALID_UUID');
@@ -297,10 +322,39 @@ export class DeviceStore {
       // API v1 names the historical instant completed_at (official TypeScript SDK); queued v0.1/v0.2
       // operations keep their original date_completed payload because UUID and arguments are immutable.
       command: isRecurring(task) ? null : { type: 'item_complete', uuid, args: { id: task.id, completed_at: completedAt } },
-      baseTask: original, state: isRecurring(task) ? 'blocked_recurring' : 'pending'
+      baseTask: predecessor ? { ...original, due: clone(task.due) } : original,
+      state: isRecurring(task) ? 'blocked_recurring' : 'pending',
+      ...(predecessor ? { after: predecessor.uuid } : {})
     };
     this.journal.commit((state) => { state.completions.push(event); state.operations.push(operation); });
     return clone(event);
+  }
+  /** Offline reschedule: a durable item_update with its own UUID, shown at once and sent on the next sync. */
+  rescheduleTask(id, date, context = {}) {
+    this.assertWritable();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) fail('INVALID_DATE');
+    const task = this.getTask(id);
+    const blocked = rescheduleBlock(task);
+    if (blocked) fail(blocked);
+    if (!this.metadata().accountId) fail('ACCOUNT_UNBOUND');
+    const due = rescheduledDue(task, date);
+    if (task.due && String(task.due.datetime || task.due.date) === due.date) return null;
+    const uuid = this.uuid();
+    if (typeof uuid !== 'string' || !uuid) fail('INVALID_UUID');
+    const existingIds = new Set(this.journal.state.completions.map((event) => event.id).concat(this.journal.state.operations.map((operation) => operation.uuid)));
+    if (existingIds.has(uuid)) fail('UUID_COLLISION');
+    const original = this.rawTask(task.id);
+    const predecessor = this.unreflectedPredecessor(task.id);
+    const operation = {
+      uuid, kind: 'reschedule', taskId: task.id, accountId: this.metadata().accountId,
+      command: { type: 'item_update', uuid, args: { id: task.id, due } },
+      localDue: { date: due.date, is_recurring: false, string: null, timezone: null },
+      baseTask: predecessor ? { ...original, due: clone(task.due) } : original,
+      createdAt: new Date(context.completedAt || this.now().toISOString()).toISOString(),
+      state: 'pending', ...(predecessor ? { after: predecessor.uuid } : {})
+    };
+    this.journal.commit((state) => { state.operations.push(operation); });
+    return clone(operation);
   }
   pendingOperations() { return clone(this.journal.state.operations.filter((operation) => !['confirmed', 'resolved'].includes(operation.state))); }
   history({ offset = 0, limit = 50 } = {}) {
@@ -322,6 +376,7 @@ export class DeviceStore {
         operation.state = result.state;
         operation.result = clone(result);
         if (result.state === 'confirmed') {
+          operation.confirmedGenerationSequence = this.manifest ? this.manifest.sequence : 0;
           const event = state.completions.find((item) => item.id === operation.completionId);
           if (event) event.confirmedGenerationSequence = this.manifest ? this.manifest.sequence : 0;
         }
