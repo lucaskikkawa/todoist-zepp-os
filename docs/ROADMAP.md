@@ -1,6 +1,9 @@
 # Pulso — roadmap até a 1.0
 
 Base: `main` em `e00f528` (v0.2.0, 19/12/2026). Plano escrito em 24/12/2026.
+
+**Estado em 24/12/2026:** marcos 0.3.0 a 1.0.0 implementados na branch local `pulso-1.0`, um commit por marco,
+com lint, 146 testes e build verdes. Validação no Bip 6 e na conta real: **pendente** (lista no fim).
 Cada marco fecha com `npm run lint`, `npm test` e `npm run build` verdes e um commit local.
 Nada aqui foi testado no Bip 6 nem com uma conta Todoist real: isso fica na lista de testes físicos no fim.
 
@@ -67,6 +70,7 @@ operação durável com UUID, enviada quando o celular voltar.
 ## 1.0.0
 
 - Versão 1.0.0 (`version.code` 100), CHANGELOG, pacote `.zab` gerado e verificado.
+- Ajuste feito na implementação: a tela inicial ganhou o botão Sobre e diagnóstico; a opção de recorrentes ficou nas Preferências do relógio.
 
 ## Decisões que são suas
 

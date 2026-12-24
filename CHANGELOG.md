@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0] - 2026-12-24
+
+Primeira versão completa do Pulso, reunindo a 0.3 até a 0.9: conexão verificável com o Todoist, aparência e tela inicial configuráveis, concluir, reagendar e criar tarefas offline com operações duráveis, sincronização ao abrir, manutenção automática dos dados, tela Sobre e envio opcional de recorrentes.
+
+- `version.code` 100.
+- Validação no Bip 6 e na conta real ainda pendente: ver `docs/TECHNICAL-VALIDATION.md`.
+
 ## [0.9.0] - 2026-12-24
 
 ### Release candidate
